@@ -2,10 +2,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
-import { Chess, type Square } from "chess.js";
-import { Chessboard } from "react-chessboard";
+import { Chess, DEFAULT_POSITION } from "chess.js";
+import { Board } from "./board";
+import { Review } from "./review-panel";
+import { BrandLogo, Lockup } from "../components/BrandLogo";
+import { PreferencesProvider, Mute } from "../components/Preferences";
+import { demoLibrary } from "../lib/library";
+import { AccountPanel } from "./account-panel";
+import { message } from "../lib/account";
+import { useLibrary } from "./use-library";
 import {
-  ChessKnight,
   LayoutDashboard,
   ScanSearch,
   Target,
@@ -16,24 +22,11 @@ import {
   ArrowRight,
   Upload,
   ChevronRight,
-  ChevronLeft,
-  X,
   History,
-  ChevronsLeft,
-  ChevronsRight,
+  X,
 } from "lucide-react";
-import {
-  initial,
-  repository,
-  parseGame,
-  misses,
-  puzzles,
-  lessons,
-  type Library,
-} from "../lib/data";
-import type { GameRecord, PuzzleItem } from "../types/chess";
-import { Stockfish } from "../lib/stockfish";
-
+import { puzzles, lessons } from "../lib/data";
+import type { PuzzleItem } from "../types/chess";
 const tabs = [
   ["/", "Dashboard", LayoutDashboard, ""],
   ["/review", "Game Review", ScanSearch, ""],
@@ -47,104 +40,57 @@ const tabs = [
   ],
   ["/openings", "Openings", BookOpen, "Learn opening moves by heart."],
 ] as const;
-function Board({
-  fen,
-  play,
-  preview = false,
-}: {
-  fen: string;
-  play?: (san: string) => void;
-  preview?: boolean;
-}) {
-  const [from, set] = useState("");
-  const game = new Chess(fen);
-  function move(source: string, target: string) {
-    set("");
-    try {
-      const m = game.move({ from: source, to: target, promotion: "q" });
-      play?.(m.san);
-      return false;
-    } catch {
-      return false;
-    }
-  }
-  const styles: Record<string, React.CSSProperties> = {};
-  if (from) {
-    styles[from] = { background: "#ffc36a" };
-    for (const m of game.moves({ square: from as Square, verbose: true }))
-      styles[m.to] = {
-        backgroundImage: "radial-gradient(#172a2680 20%,transparent 22%)",
-      };
-  }
-  if (preview) styles.h5 = { background: "#ffac65" };
-  return (
-    <div className={preview ? "preview" : "board"}>
-      <Chessboard
-        options={{
-          position: fen,
-          showNotation: !preview,
-          allowDragging: !!play,
-          allowDrawingArrows: !preview,
-          showAnimations: false,
-          squareStyles: styles,
-          lightSquareStyle: { backgroundColor: "#f7edd6" },
-          darkSquareStyle: { backgroundColor: "#82a794" },
-          onPieceDrop: ({ sourceSquare, targetSquare }) =>
-            targetSquare ? move(sourceSquare, targetSquare) : false,
-          onSquareClick: ({ square }) => {
-            if (!play) return;
-            if (from === square) set("");
-            else if (game.get(square as Square)?.color === game.turn())
-              set(square);
-            else if (from) move(from, square);
-          },
-        }}
-      />
-    </div>
-  );
-}
 export default function Workspace() {
   const path = usePathname(),
     router = useRouter();
-  const [lib, update] = useState(initial),
-    [warning, warn] = useState(""),
-    [err, error] = useState(""),
-    [id, choose] = useState("");
+  const { lib, identity, owner, warning, addMiss, solve, importGame } =
+    useLibrary();
+  const [err, error] = useState(""),
+    [id, choose] = useState(""),
+    [busy, wait] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [demo, setDemo] = useState(false);
+  const [demoSolved, setDemoSolved] = useState<string[]>([]);
+  const demoKey = "2win:demo:" + owner;
   useEffect(() => {
-    repository
-      .load()
-      .then(update)
-      .catch(() =>
-        warn("Storage unavailable. Changes may only last this session."),
-      );
-    choose(new URLSearchParams(location.search).get("game") || "");
-  }, []);
-  async function save(data: Library) {
-    update(data);
+    if (!owner || !demo) return;
     try {
-      await repository.save(data);
+      setDemoSolved(JSON.parse(sessionStorage.getItem(demoKey) ?? "[]"));
     } catch {
-      warn("Could not save to this browser.");
+      setDemoSolved([]);
+    }
+  }, [demo, owner, demoKey]);
+  async function solveDemo(id: string) {
+    const next = [...new Set([...demoSolved, id])];
+    setDemoSolved(next);
+    try {
+      sessionStorage.setItem(demoKey, JSON.stringify(next));
+    } catch {
+      /* demo remains usable in memory */
     }
   }
-  const games = lib.games,
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    choose(params.get("game") || "");
+    setDemo(params.get("demo") === "1");
+  }, []);
+  async function openGame(value: string, month?: string) {
+    const target = await importGame(value, month);
+    setDemo(false);
+    choose(target);
+    dialog.current?.close();
+    router.push("/review?game=" + target);
+  }
+  const games = demo ? demoLibrary.games : lib.games,
     game = games.find((g) => g.id === id) || games[0];
   const home = path === "/",
     history = path === "/history";
-  const solve = (key: string) => {
-    if (!lib.solved.includes(key))
-      save({ ...lib, solved: [...lib.solved, key] });
-  };
   return (
-    <>
+    <PreferencesProvider identity={identity} owner={owner}>
       <header>
         <nav>
           <Link className="logo" href="/">
-            <i>
-              <ChessKnight size={27} />
-            </i>
-            2WinChess
+            <Lockup />
           </Link>
           <div className="tabs">
             {tabs.map(([url, name, Icon]) => (
@@ -157,6 +103,10 @@ export default function Workspace() {
                 {name}
               </Link>
             ))}
+          </div>
+          <div className="tools">
+            <Mute />
+            <AccountPanel identity={identity} openGame={openGame} />
           </div>
         </nav>
       </header>
@@ -181,31 +131,83 @@ export default function Workspace() {
               Import PGN
             </button>
           )}
+          {demo && owner && (
+            <button
+              className="exitDemo"
+              onClick={() => {
+                setDemo(false);
+                choose("");
+                window.history.replaceState(null, "", path);
+              }}
+            >
+              Exit demo
+            </button>
+          )}
         </div>
         {warning && <p>{warning}</p>}
+        {!owner &&
+          !warning &&
+          ["/review", "/puzzles", "/miss-puzzles"].includes(path) && (
+            <p role="status">Loading library…</p>
+          )}
         {home && (
           <>
-            <section className="hero">
-              <div className="copy">
-                <small>
-                  <span /> LATEST GAME
-                </small>
-                <h2>
-                  {game.white} <em>vs</em> {game.black}
-                </h2>
-                <p>
-                  {game.opening} <b>·</b> {Math.ceil(game.moves.length / 2)}{" "}
-                  moves <b>·</b> {game.result}
-                </p>
-                <Link className="primary" href={"/review?game=" + game.id}>
-                  Review game <ArrowRight size={19} />
-                </Link>
-              </div>
-              <Board
-                preview
-                fen={game.moves[Math.min(5, game.moves.length - 1)].after}
-              />
-            </section>
+            {!owner ? (
+              <section
+                className="hero skeleton"
+                role="status"
+                aria-label="Loading recent game"
+              >
+                <div />
+                <div />
+                <div />
+              </section>
+            ) : !game ? (
+              <section className="hero welcome">
+                <div className="copy">
+                  <BrandLogo height={68} />
+                  <small>TwinChess</small>
+                  <h2>Review your first game</h2>
+                  <p>Paste a PGN or Chess.com game link to get started.</p>
+                  <button
+                    className="primary"
+                    onClick={() => dialog.current?.showModal()}
+                  >
+                    Import game <Upload size={17} />
+                  </button>
+                  <Link className="demoLink" href="/review?demo=1">
+                    Try a demo <ArrowRight size={16} />
+                  </Link>
+                </div>
+                <Board preview fen={DEFAULT_POSITION} />
+              </section>
+            ) : (
+              <section className="hero">
+                <div className="copy">
+                  <small>
+                    <BrandLogo height={64} /> TwinChess ·{" "}
+                    {demo ? "DEMO GAME" : "LATEST GAME"}
+                  </small>
+                  <h2>
+                    {game.white} <em>vs</em> {game.black}
+                  </h2>
+                  <p>
+                    {game.opening} <b>·</b> {Math.ceil(game.moves.length / 2)}{" "}
+                    moves <b>·</b> {game.result}
+                  </p>
+                  <Link
+                    className="primary"
+                    href={"/review?game=" + game.id + (demo ? "&demo=1" : "")}
+                  >
+                    Review game <ArrowRight size={19} />
+                  </Link>
+                </div>
+                <Board
+                  preview
+                  fen={game.moves[Math.min(5, game.moves.length - 1)].after}
+                />
+              </section>
+            )}
             <h2>Quick start</h2>
             <div className="cards">
               {tabs.slice(2).map(([url, name, Icon, desc], i) => (
@@ -221,7 +223,7 @@ export default function Workspace() {
             </div>
           </>
         )}
-        {history && (
+        {history && owner && (
           <div className="cards">
             {["Games", "White wins", "Black wins", "Draws"].map((s, i) => (
               <article key={s}>
@@ -237,7 +239,7 @@ export default function Workspace() {
             ))}
           </div>
         )}
-        {(history || home) && (
+        {(history || home) && owner && (
           <>
             <div className="row">
               <h2>{home ? "Recent games" : "All games"}</h2>
@@ -248,8 +250,14 @@ export default function Workspace() {
               )}
             </div>
             <section className="list">
+              {!games.length && (
+                <p className="empty">Your imported games will appear here.</p>
+              )}
               {games.slice(0, home ? 3 : undefined).map((g) => (
-                <Link key={g.id} href={"/review?game=" + g.id}>
+                <Link
+                  key={g.id}
+                  href={"/review?game=" + g.id + (demo ? "&demo=1" : "")}
+                >
                   <History size={19} />
                   <strong>
                     {g.white} <em>vs</em> {g.black}
@@ -263,33 +271,84 @@ export default function Workspace() {
             </section>
           </>
         )}
-        {path === "/review" && (
-          <Review key={game.id} game={game} games={games} choose={choose} />
+        {path === "/review" && owner && !game && (
+          <article className="empty">
+            <h2>Ready to review?</h2>
+            <p>Import a PGN or game link, or explore an example.</p>
+            <button
+              className="primary"
+              onClick={() => {
+                setDemo(true);
+                window.history.replaceState(null, "", "?demo=1");
+              }}
+            >
+              Try a demo <ArrowRight size={16} />
+            </button>
+          </article>
         )}
-        {(path === "/puzzles" || path === "/miss-puzzles") && (
-          <Practice
-            items={path === "/puzzles" ? puzzles : misses}
-            solve={solve}
-            solved={lib.solved}
+        {path === "/review" && owner && game && (
+          <Review
+            demo={demo}
+            owner={owner}
+            addMiss={addMiss}
+            key={owner + game.id}
+            game={game}
+            games={games}
+            choose={choose}
           />
+        )}
+        {owner && path === "/miss-puzzles" && !demo && !lib.misses.length ? (
+          <article className="empty">
+            <h2>No misses yet</h2>
+            <p>Review a game to turn missed wins into puzzles.</p>
+            <button
+              className="primary"
+              onClick={() => {
+                setDemo(true);
+                window.history.replaceState(null, "", "?demo=1");
+              }}
+            >
+              Try a demo
+            </button>
+          </article>
+        ) : (
+          owner &&
+          (path === "/puzzles" || path === "/miss-puzzles") && (
+            <Practice
+              key={demo ? "demo" : "personal"}
+              items={
+                path === "/puzzles"
+                  ? puzzles
+                  : demo
+                    ? demoLibrary.misses
+                    : lib.misses
+              }
+              solve={demo ? solveDemo : solve}
+              solved={demo ? demoSolved : lib.solved}
+            />
+          )
         )}
         {path === "/openings" && <Lessons />}
       </main>
+      <footer>
+        <Link className="logo" href="/">
+          <Lockup />
+        </Link>
+        <span>TwinChess</span>
+      </footer>
       <dialog ref={dialog}>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             try {
-              const g = parseGame(
+              wait(true);
+              await openGame(
                 String(new FormData(e.currentTarget).get("pgn")).trim(),
-                crypto.randomUUID(),
               );
-              await save({ ...lib, games: [g, ...games] });
-              choose(g.id);
-              dialog.current?.close();
-              router.push("/review?game=" + g.id);
-            } catch {
-              error("Enter a single valid PGN with at least one move.");
+            } catch (e) {
+              error(message(e));
+            } finally {
+              wait(false);
             }
           }}
         >
@@ -307,124 +366,18 @@ export default function Workspace() {
             required
             name="pgn"
             aria-label="PGN"
-            placeholder="Paste PGN here…"
+            placeholder="Paste a PGN, Chess.com game link or tracked username…"
           />
-          <p>{err || "Games are saved in this browser."}</p>
-          <button className="dark">Import & review</button>
+          <p>
+            {err ||
+              "Independent of Chess.com. Use public game links, tracked handles or PGN."}
+          </p>
+          <button disabled={busy || !owner} className="dark">
+            {busy ? "Loading…" : "Import & review"}
+          </button>
         </form>
       </dialog>
-    </>
-  );
-}
-function Review({
-  game,
-  games,
-  choose,
-}: {
-  game: GameRecord;
-  games: GameRecord[];
-  choose: (id: string) => void;
-}) {
-  const [index, set] = useState(0);
-  const current = game.moves[index - 1],
-    fen = current?.after || game.moves[0].before;
-  const [analysis, result] =
-    useState<Awaited<ReturnType<Stockfish["analyze"]>>>();
-  useEffect(() => {
-    const engine = new Stockfish();
-    result(undefined);
-    const timer = setTimeout(
-      () =>
-        engine
-          .analyze(fen)
-          .then(result)
-          .catch(() => {}),
-      120,
-    );
-    return () => {
-      clearTimeout(timer);
-      engine.stop();
-    };
-  }, [fen]);
-  return (
-    <section className="split">
-      <Board fen={fen} />
-      <article>
-        <select
-          aria-label="Game"
-          value={game.id}
-          onChange={(e) => {
-            choose(e.target.value);
-            window.history.replaceState(null, "", "?game=" + e.target.value);
-          }}
-        >
-          {games.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.white} vs {g.black} · {g.result}
-            </option>
-          ))}
-        </select>
-        <h3>{game.opening}</h3>
-        <div className="moves">
-          {game.moves.map((m, i) => (
-            <button
-              key={i}
-              className={index === i + 1 ? "dark" : ""}
-              onClick={() => set(i + 1)}
-            >
-              {m.before.split(" ")[5]}
-              {m.before.includes(" w ") ? ". " : "... "}
-              {m.san}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          {[ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight].map(
-            (Icon, i) => (
-              <button
-                key={i}
-                aria-label={["First", "Previous", "Next", "Last"][i]}
-                disabled={i < 2 ? !index : index === game.moves.length}
-                onClick={() =>
-                  set([0, index - 1, index + 1, game.moves.length][i])
-                }
-              >
-                <Icon />
-              </button>
-            ),
-          )}
-        </div>
-        <p>
-          {current?.san || "Start"} {current?.classification}{" "}
-          {current?.classification === "miss" && (
-            <Link href="/miss-puzzles">Try again →</Link>
-          )}
-        </p>
-        <h3>
-          {analysis?.mock
-            ? "Engine offline · legal moves"
-            : "Stockfish 19 · " +
-              (fen.includes(" w ") ? "White" : "Black") +
-              " to move"}
-        </h3>
-        {!analysis
-          ? "Analyzing…"
-          : analysis.lines.length
-            ? analysis.lines.map((l) => {
-                const c = new Chess(fen);
-                return (
-                  <p key={l.rank}>
-                    <strong>{l.score}</strong>{" "}
-                    {l.pv
-                      .slice(0, 5)
-                      .map((m) => c.move(m).san)
-                      .join(" ")}
-                  </p>
-                );
-              })
-            : "Game over"}
-      </article>
-    </section>
+    </PreferencesProvider>
   );
 }
 function Practice({
@@ -433,27 +386,32 @@ function Practice({
   solved,
 }: {
   items: PuzzleItem[];
-  solve: (s: string) => void;
+  solve: (s: string) => Promise<void>;
   solved: string[];
 }) {
   const [n, next] = useState(0),
     [msg, say] = useState(""),
     [done, finish] = useState(false);
-  const item = items[n],
+  useEffect(() => {
+    const target = new URLSearchParams(location.search).get("game");
+    const index = items.findIndex((item) => item.id === target);
+    if (index >= 0) next(index);
+  }, [items]);
+  const item = items[n] ?? items[0],
     c = new Chess(item.fen);
   if (done) c.move(item.solution);
   return (
     <section className="split">
       <Board
-        key={c.fen()}
+        flipped={item.fen.includes(" b ")}
         fen={c.fen()}
         play={
           done
             ? undefined
-            : (m) => {
+            : async (m) => {
                 if (m === item.solution) {
                   finish(true);
-                  solve(item.id);
+                  await solve(item.id);
                   say("Correct! " + m);
                 } else say("Try another move.");
               }
@@ -465,7 +423,11 @@ function Practice({
           {items.length} SOLVED
         </small>
         <h2>{item.title}</h2>
-        <p>{msg || "White to move. Click or drag a piece."}</p>
+        <p>
+          {msg ||
+            (c.turn() === "w" ? "White" : "Black") +
+              " to move. Click or drag a piece."}
+        </p>
         {!done && <button onClick={() => say(item.hint)}>Hint</button>}
         <button
           className="dark"
@@ -491,7 +453,6 @@ function Lessons() {
   return (
     <section className="split">
       <Board
-        key={c.fen()}
         fen={c.fen()}
         play={
           step === line.length
@@ -523,6 +484,10 @@ function Lessons() {
         <p>{line.slice(0, step).join(" ")}</p>
         <h2>{line[step] ? "Play " + line[step] : "Lesson complete"}</h2>
         <p>{msg || tips[step]}</p>
+        <h3>Pawn structure & plan</h3>
+        <p>{lessons[n].plan}</p>
+        <h3>Common mistake</h3>
+        <p>{lessons[n].mistake}</p>
         <button
           onClick={() => {
             set(0);

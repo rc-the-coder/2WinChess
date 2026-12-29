@@ -7,13 +7,43 @@ Run `npm run build` before `npm start` or `npm test`. The Playwright suite uses 
 
 ## Deployment
 
-Push the repository to GitHub and import it in Vercel using the Next.js preset and `npm run build`. No environment variables are needed. The prebuild and predev scripts copy the single-threaded Stockfish 19 lite worker, WASM and GPL license into public/engine. Generated files are ignored by Git.
+Use Vercel’s Next.js preset and `npm run build`. Guest mode works without keys. The prebuild and predev scripts copy the single-threaded Stockfish 19 lite worker, WASM and GPL license into public/engine. Generated files are ignored by Git.
 
 [Stockfish.js source and build instructions](https://github.com/nmrugg/stockfish.js) · [Engine license](/engine/Copying.txt)
 
-## Scope
+## Enable accounts
 
-The async Repository in src/lib/data.ts stores imported games and solved puzzle IDs in localStorage per browser and origin. Replace its implementation for remote persistence. Sample games are synthetic. History counts results by piece color.
+1. Create a Supabase project. Enable email/password and set the Auth site URL to your app. Configure confirmation email delivery if using email verification.
+2. Run [001_accounts.sql](supabase/001_accounts.sql) once in the Supabase SQL editor, then [002_preferences.sql](supabase/002_preferences.sql). Existing installations only need the second migration. Keep the `twin` schema private. The Next.js server accesses it using the database connection. Do not expose it through the Data API.
+3. Copy [the template](.env.example) into the ignored `.env.local` if needed. Fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `DATABASE_URL` (Supabase transaction pooler URI with the password URL-encoded). Use server variables with the same names on Vercel. Keep credentials out of Git and client bundles.
+4. For optional email codes, configure `RESEND_API_KEY` and a verified sender in `RESEND_FROM`. Restart Next.js or redeploy. Use **Profile → Enable email 2FA**. Keep delivery configured while any account requires it.
+5. The server checks the password with Supabase. Supabase tokens stay server-side. Private data requires a separate opaque, HTTP-only app cookie with a 14-day lifetime. When enabled, the app verifies an email code before creating this session. Codes expire in ten minutes with five attempts and a one-minute send cooldown. Changing the setting requires a code and revokes existing sessions. Use HTTPS outside localhost.
 
-Review analyzes the current position at depth 14 with three variations scored for the side to move. Missing assets or a timeout show unranked legal moves. Move labels and the miss puzzle are curated examples. Automatic game grading and puzzle extraction are future work.
+## Library and Chess.com
+
+Guest IDs live in localStorage. Guest history and progress live in IndexedDB. The old `2win:v1` library imports on first use. After signing in, use **Profile → Move guest history and progress** to merge once, clear the guest library and rotate its ID. Import only your own data on a shared device. The demo games and example miss are synthetic. The puzzle and lesson catalogs are shared.
+
+Track one or more public usernames in Profile. Choose a month or leave it blank for the latest available archive. **Sync & review** saves completed standard chess games and opens the newest. Sync is manual and deduplicates by game ID. Other accounts can track the same handle. Untracking keeps previously imported games.
+
+**Import PGN** also accepts a tracked username or Chess.com game link. Links check the current library first. Unseen links rely on public game metadata from an undocumented Chess.com callback to locate the month, then fetch the [public player archive](https://support.chess.com/en/articles/9650547-published-data-api). When metadata is restricted or unavailable, paste PGN or sync the relevant month. 2WinChess is independent of Chess.com.
+
+## Customization and demos
+
+Open the account menu and choose **Customize** for a live preview of Classic or Facet pieces, four board themes, three Web Audio sound packs and mute. Guests save settings on this browser. Signed-in profiles sync preferences through the account API. The navbar speaker also toggles sound.
+
+The dashboard waits for the current library to load. Use **Try a demo** or open [demo review](http://localhost:3000/review?demo=1) to explore the sample games. Regular history and stats exclude demo fixtures.
+
+## Review
+
+Stockfish 19 lite analyzes the selected ply, neighbors, then remaining positions locally with three variations. The [engine entitlement](src/lib/engine-tier.ts) defaults to depth 18 and allows depths 18–20. The Premium dialog previews locked depths 21–22, cloud analysis and a planned engine placeholder. There is no active premium service or checkout. Scores use White’s perspective. Memory and IndexedDB keys include owner, game, ply, FEN and depth. Branches last until you leave the game. Missing assets show unranked legal moves.
+
+Best move arrows use the top engine line. Attack arrows show legal captures. Fork arrows show moves attacking two or more non-pawn pieces. Checkmate threat arrows show immediate mates and, when passing would be legal, mates the opponent could play if given a free turn.
+
+The [rating heuristics](src/lib/ratings.ts) use 9 Stunning, 8 Critical, 7 Best, 6 Excellent, 5 Solid, 4 Opening, 3 Inaccuracy, 2b Miss, 2 Mistake and 1 Awful. Losing a forced mate triggers a Miss. Allowing a new forced mate triggers Awful. Other missed wins require at least +1.80 for the mover, a loss of at least 1.50 and a resulting advantage below 0.60. Remaining loss thresholds are 0.20, 0.55, 1.20 and 2.50. Mainline misses become retry puzzles. Labels are estimates and may change with the engine or depth.
+
+Opening positions come from the [Lichess chess-openings CC0 tables](https://github.com/lichess-org/chess-openings). Run `node scripts/openings.mjs` to rebuild the ECO index from the five bundled TSVs.
+
+## Checks
+
+After building, run `npm test` for Chrome tests and `npm run test:accounts` for an isolated local PostgreSQL integration run on ports 3433–3435. The latter exercises the actual SQL migration, sessions, guest migration, OTP gating, account isolation, tracking and sync with simulated external services. It uses no real accounts or emails.
 

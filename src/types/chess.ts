@@ -1,4 +1,6 @@
 export type ReviewMove = {
+  from?: string;
+  to?: string;
   san: string;
   before: string;
   after: string;
@@ -20,6 +22,7 @@ export type GameRecord = {
   result: string;
   pgn: string;
   opening: string;
+  eco?: string;
   moves: ReviewMove[];
 };
 export type PuzzleItem = {
@@ -30,4 +33,10 @@ export type PuzzleItem = {
   hint: string;
 };
 export type MissPuzzle = PuzzleItem & { gameId: string; ply: number };
-export type OpeningLesson = { title: string; line: string[]; tips: string[] };
+export type OpeningLesson = {
+  title: string;
+  line: string[];
+  tips: string[];
+  plan: string;
+  mistake: string;
+};

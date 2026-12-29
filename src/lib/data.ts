@@ -1,17 +1,24 @@
-﻿import { Chess } from "chess.js";
+import { Chess } from "chess.js";
 import type {
   GameRecord,
   MissPuzzle,
   OpeningLesson,
   PuzzleItem,
 } from "../types/chess";
+import { detectOpening } from "./openings";
 export function parseGame(pgn: string, id: string): GameRecord {
   const chess = new Chess();
   chess.loadPgn(pgn);
   const h = chess.getHeaders();
   const moves = chess
     .history({ verbose: true })
-    .map(({ san, before, after }) => ({ san, before, after }));
+    .map(({ san, before, after, from, to }) => ({
+      san,
+      before,
+      after,
+      from,
+      to,
+    }));
   if (!moves.length) throw Error("Empty game");
   return {
     id,
@@ -20,7 +27,7 @@ export function parseGame(pgn: string, id: string): GameRecord {
     white: h.White || "White",
     black: h.Black || "Black",
     result: h.Result || "*",
-    opening: h.Opening || "Imported game",
+    ...detectOpening(moves, h.Opening),
   };
 }
 const short = parseGame(
@@ -98,6 +105,9 @@ export const puzzles: PuzzleItem[] = [
 export const lessons: OpeningLesson[] = [
   {
     title: "Italian Game",
+    plan: "With pawns on c3 and e4, prepare d4. If Black exchanges on d4, recapture with the c-pawn to build a broad center. Castle before opening files.",
+    mistake:
+      "An early attack on f7 can leave e4 loose. Count the defenders before sacrificing your bishop.",
     line: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"],
     tips: [
       "Control the center and open the bishop’s diagonal.",
@@ -111,6 +121,9 @@ export const lessons: OpeningLesson[] = [
   },
   {
     title: "Queen’s Gambit",
+    plan: "Pressure d5 with c4 and Nc3. If Black takes on c4, prepare e3 and recover the pawn with your bishop. After an exchange on d5, consider b4–b5 to weaken Black’s queenside.",
+    mistake:
+      "Resist chasing the pawn with an early queen sortie. Black can develop with tempo while your king stays in the center.",
     line: ["d4", "d5", "c4", "e6", "Nc3"],
     tips: [
       "Occupy the center.",
@@ -120,20 +133,40 @@ export const lessons: OpeningLesson[] = [
       "Increase the pressure on d5.",
     ],
   },
+  {
+    title: "Ruy Lopez",
+    line: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O"],
+    tips: [
+      "Claim d5 and clear the bishop’s path toward b5.",
+      "Black takes an equal share of the center.",
+      "Attack e5 so Black must decide how to defend it.",
+      "The knight guards e5, giving your bishop a target.",
+      "Pinning is not the point yet. Pressure the piece that protects e5.",
+      "The pawn asks your bishop to decide immediately.",
+      "Keep the bishop pair and stay on the a4–e8 diagonal.",
+      "Black attacks your e4 pawn.",
+      "Castle. If Black takes e4, d4 opens lines against the uncastled king.",
+    ],
+    plan: "After Re1 protects e4, use c3 to prepare d4. In a closed center you can reroute the b1 knight through d2 and f1 to g3, where it supports an attack on f5.",
+    mistake:
+      "Taking on c6 and grabbing e5 immediately can backfire. After Black recaptures with the d-pawn, the queen can reach d4 and fork your knight and e4 pawn.",
+  },
+  {
+    title: "Open Sicilian",
+    line: ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3"],
+    tips: [
+      "Take space and prepare rapid development.",
+      "Black controls d4 from the flank.",
+      "Develop the knight to support a pawn break on d4.",
+      "Black keeps a flexible center and frees the c8 bishop.",
+      "Open the center while your pieces can come out quickly.",
+      "Black trades a flank pawn for a central pawn.",
+      "Recapture with the knight. It influences b5 and f5 from d4.",
+      "The knight puts pressure on e4.",
+      "Defend e4 with development and keep the queen free to choose a square.",
+    ],
+    plan: "The exchange leaves White a half-open d-file and Black a half-open c-file. Develop the c1 bishop and decide where your king belongs before expanding on either wing.",
+    mistake:
+      "A pawn storm before development may leave your center exposed. Watch for a well-timed ...d5 break and pressure on c2.",
+  },
 ];
-export type Library = { games: GameRecord[]; solved: string[] };
-export interface Repository {
-  load(): Promise<Library>;
-  save(data: Library): Promise<void>;
-}
-export const initial: Library = { games: samples, solved: [] };
-const key = "2win:v1";
-export const repository: Repository = {
-  async load() {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : initial;
-  },
-  async save(data) {
-    localStorage.setItem(key, JSON.stringify(data));
-  },
-};

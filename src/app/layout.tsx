@@ -1,4 +1,5 @@
-import "./style.css";
+import "./theme.css";
+import "./polish.css";
 export const metadata = {
   title: "2WinChess | Chess training",
   description: "Review games and practice tactics and openings.",
