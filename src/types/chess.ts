@@ -1,0 +1,33 @@
+export type ReviewMove = {
+  san: string;
+  before: string;
+  after: string;
+  classification?:
+    | "book"
+    | "best"
+    | "great"
+    | "brilliant"
+    | "good"
+    | "inaccuracy"
+    | "mistake"
+    | "blunder"
+    | "miss";
+};
+export type GameRecord = {
+  id: string;
+  white: string;
+  black: string;
+  result: string;
+  pgn: string;
+  opening: string;
+  moves: ReviewMove[];
+};
+export type PuzzleItem = {
+  id: string;
+  title: string;
+  fen: string;
+  solution: string;
+  hint: string;
+};
+export type MissPuzzle = PuzzleItem & { gameId: string; ply: number };
+export type OpeningLesson = { title: string; line: string[]; tips: string[] };
