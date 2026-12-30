@@ -1,5 +1,7 @@
 import { Chess, type Move } from "chess.js";
 import type { Arrow } from "react-chessboard";
+import { findForks } from "./forks";
+import type { Analysis } from "./ratings";
 export const arrowModes = {
   best: {
     label: "Best move",
@@ -14,7 +16,7 @@ export const arrowModes = {
   fork: {
     label: "Fork",
     color: "#7260df",
-    hint: "Moves that attack at least two enemy pieces other than pawns",
+    hint: "Forks with at least two viable threats, including checks and winning captures",
   },
   mate: {
     label: "Checkmate threat",
@@ -29,22 +31,19 @@ export const defaults: Modes = {
   fork: false,
   mate: false,
 };
-function fork(m: Move) {
-  const next = new Chess(m.after);
-  let count = 0;
-  for (const piece of next.board().flat()) {
-    if (!piece || piece.color === m.color || piece.type === "p") continue;
-    if (next.attackers(piece.square, m.color).includes(m.to) && ++count === 2)
-      return true;
-  }
-  return false;
-}
-export function reviewArrows(fen: string, modes: Modes, best?: string) {
+export function reviewArrows(
+  fen: string,
+  modes: Modes,
+  best?: string,
+  analysis?: Analysis,
+) {
   if (!modes.attack && !modes.fork && !modes.mate && (!best || !modes.best))
     return [];
   const game = new Chess(fen),
     arrows = new Map<string, Arrow>();
+  const primary = new Set<string>();
   function add(m: Move, type: keyof Modes) {
+    if (type === "best" || type === "mate") primary.add(m.to);
     arrows.set(m.from + m.to, {
       startSquare: m.from,
       endSquare: m.to,
@@ -54,7 +53,6 @@ export function reviewArrows(fen: string, modes: Modes, best?: string) {
   const moves = game.moves({ verbose: true });
   for (const m of moves) {
     if (modes.attack && m.captured) add(m, "attack");
-    if (modes.fork && fork(m)) add(m, "fork");
     if (modes.mate && m.san.endsWith("#")) add(m, "mate");
   }
   if (modes.mate && moves.length && !game.inCheck()) {
@@ -62,7 +60,27 @@ export function reviewArrows(fen: string, modes: Modes, best?: string) {
     for (const move of game.moves({ verbose: true }))
       if (move.san.endsWith("#")) add(move, "mate");
   }
-  const candidate = moves.find((m) => m.san === best);
+  const candidate = moves.find((m) => m.san === best || m.lan === best);
   if (modes.best && candidate) add(candidate, "best");
+  if (modes.fork) {
+    const connect = (startSquare: string, endSquare: string) => {
+      if (primary.has(endSquare)) return;
+      arrows.set(startSquare + endSquare, {
+        startSquare,
+        endSquare,
+        color: arrowModes.fork.color,
+      });
+    };
+    for (const { setup, from, targets } of findForks(
+      moves,
+      candidate,
+      analysis,
+    )) {
+      if (setup && primary.has(from) && !arrows.has(setup.from + from))
+        continue;
+      if (setup) connect(setup.from, from);
+      for (const target of targets) connect(from, target);
+    }
+  }
   return [...arrows.values()];
 }

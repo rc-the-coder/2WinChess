@@ -8,10 +8,11 @@ import {
   ChevronsRight,
 } from "lucide-react";
 import type { GameRecord, MissPuzzle } from "../types/chess";
-import { openingAt } from "../lib/openings";
+import type { DepthMode } from "../lib/analysis-cache";
 import { formatEval, whitePercent } from "../lib/stockfish";
 import { useAnalysis } from "../lib/use-analysis";
-import { classify, labels, type Analysis } from "../lib/ratings";
+import { labels, type Analysis } from "../lib/ratings";
+import { formatPvSan } from "../lib/review";
 import { Board } from "./board";
 import type { Move } from "chess.js";
 import { EngineControls } from "../components/EngineControls";
@@ -35,7 +36,7 @@ export function Review({
   choose: (id: string) => void;
 }) {
   const [flipped, flip] = useState(false);
-  const [depth, setDepth] = useState(18);
+  const [depth, setDepth] = useState<DepthMode>("auto");
   const [modes, change] = useState(defaults);
   const { prefs } = useSettings();
   const [branches, saveBranches] = useState<
@@ -56,19 +57,12 @@ export function Review({
   const index = Math.max(0, Math.min(ply, last));
   const fen = fens[index];
   const current = index > 0 ? moves[index - 1] : undefined;
-  const { analysis, evaluation, positions, pending } = useAnalysis(
-    owner,
-    game.id,
-    fens,
-    index,
-    depth,
-  );
-  const best = analysis?.mock
-    ? undefined
-    : analysis?.lines[0]?.san.split(" ")[0];
+  const { analysis, evaluation, records, ratings, target, pending } =
+    useAnalysis(owner, game.id + ":" + line, moves, fens, index, depth);
+  const best = analysis?.mock ? undefined : analysis?.bestMoveUci;
   const arrows = useMemo(
-    () => reviewArrows(fen, modes, best),
-    [fen, modes, best],
+    () => reviewArrows(fen, modes, best, analysis),
+    [fen, modes, best, analysis],
   );
   function navigate(next: number) {
     const move = moves[next - 1];
@@ -84,14 +78,14 @@ export function Review({
       );
     setPly(next);
   }
-  const ratings = moves.map((move, i) =>
-    classify(move, positions[i], positions[i + 1], !!openingAt(move.after)),
-  );
+
   useEffect(() => {
     if (demo || branch || !owner) return;
     ratings.forEach((r, i) => {
       if (r !== "2b" || moves[i].classification === "miss") return;
-      const solution = positions[i]?.lines[0]?.san.split(" ")[0];
+      const record = records[i];
+      const solution =
+        record && formatPvSan(moves[i].before, [record.bestMoveUci]);
       if (!solution || solution === moves[i].san) return;
       addMiss({
         id: game.id + ":" + (i + 1),
@@ -103,7 +97,7 @@ export function Review({
         hint: "Look for a stronger alternative to " + moves[i].san + ".",
       });
     });
-  }, [positions, ratings, moves, branch, owner, game, addMiss, demo]);
+  }, [records, ratings, moves, branch, owner, game, addMiss, demo]);
   function play(san: string, move: Move) {
     if (move.before !== fen) return;
     if (moves[index]?.san !== san) {
@@ -213,6 +207,37 @@ export function Review({
             )}
           </div>
         )}
+
+        {branches.length > 15 && (
+          <div className="branchWarning" role="status">
+            <span>{branches.length} scratch branches may slow review.</span>
+            <button
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    "Remove all " +
+                      branches.length +
+                      " scratch variations? The mainline and cached ratings will be kept.",
+                  )
+                )
+                  return;
+                if (branch)
+                  setPly(
+                    Math.max(
+                      0,
+                      branch.moves.findIndex(
+                        (m, i) => m.san !== game.moves[i]?.san,
+                      ),
+                    ),
+                  );
+                selectLine(0);
+                saveBranches([]);
+              }}
+            >
+              Prune scratch branches
+            </button>
+          </div>
+        )}
         <div className="moves">
           {moves.map((m, i) => (
             <button
@@ -259,6 +284,7 @@ export function Review({
           )}
         </p>
         <EngineControls
+          target={target}
           depth={depth}
           setDepth={setDepth}
           modes={modes}

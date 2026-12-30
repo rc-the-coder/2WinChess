@@ -1,98 +1,238 @@
 import { useEffect, useMemo, useState } from "react";
-import { getMany, set } from "idb-keyval";
 import { Chess } from "chess.js";
-import { Stockfish } from "./stockfish";
+import { Stockfish, quickDepth } from "./stockfish";
 import { formatPvSan } from "./review";
-import { score, type Analysis } from "./ratings";
-import { allowedDepth } from "./engine-tier";
-const cache = new Map<string, Analysis>();
-const hydrated = new Set<string>();
-function put(key: string, a: Analysis) {
-  cache.set(key, a);
-  if (!a.mock) void set(key, a).catch(() => {});
-}
+import { nearBest, score, type Analysis } from "./ratings";
+import {
+  AnalysisCache,
+  positionKey,
+  matchedKey,
+  reached,
+  reviewDepth,
+  type DepthMode,
+} from "./analysis-cache";
+import { openingAt } from "./openings";
+import type { ReviewMove } from "../types/chess";
+const engine = new Stockfish();
 export function useAnalysis(
   owner: string,
-  id: string,
+  variationId: string,
+  moves: ReviewMove[],
   fens: string[],
   index: number,
-  target: number,
+  mode: DepthMode,
 ) {
-  const depth = allowedDepth(target);
-  const keys = useMemo(
-    () => fens.map((fen, i) => ["sf19-v3", depth, owner, id, i, fen].join("|")),
-    [owner, id, fens, depth],
+  const store = useMemo(() => {
+    const cache = new AnalysisCache();
+    return {
+      cache,
+      ready:
+        typeof window === "undefined" ? Promise.resolve() : cache.load(owner),
+    };
+  }, [owner]);
+  const { cache } = store;
+  const plans = useMemo(
+    () =>
+      fens.map((fen, i) => {
+        const depth = reviewDepth(fen, i, mode);
+        return {
+          fen,
+          depth,
+          key: positionKey(fen, depth),
+          fast: positionKey(fen, quickDepth),
+        };
+      }),
+    [fens, mode],
   );
-  const [, render] = useState(0);
+  const [loaded, markLoaded] = useState<AnalysisCache>();
+  const [tick, render] = useState(0);
   const [previous, hold] = useState<ReturnType<typeof score>>();
-  const selected = cache.get(keys[index]);
+
+  const { positions, records, ratings } = useMemo(() => {
+    const targets = plans.map((p) =>
+      score(cache.get(p.key)) ? p.depth : quickDepth,
+    );
+    const positions = plans.map((p, i) =>
+      cache.get(positionKey(p.fen, targets[i])),
+    );
+    const records = moves.map((m, i) =>
+      cache.record(m, variationId, targets[i], !!openingAt(m.after)),
+    );
+    return { positions, records, ratings: records.map((r) => r?.rating) };
+  }, [plans, cache, moves, tick, loaded, variationId]);
+  const selected = positions[index];
+  const record = records[index];
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development" || !record) return;
+    const bestMove = selected?.bestMoveUci;
+    const depthBefore = reached(
+      selected,
+      selected === cache.get(plans[index].key)
+        ? plans[index].depth
+        : quickDepth,
+    );
+    const pvMove = selected?.lines[0]?.san.split(" ")[0];
+    let pvUci: string | undefined;
+    try {
+      if (pvMove)
+        pvUci = new Chess(plans[index].fen).move(pvMove, { strict: true }).lan;
+    } catch {
+      /* Invalid PV is reported with the record below. */
+    }
+    const depthAfter = record.ratingDepth;
+    const { rating, playedMoveUci } = record;
+    const slowMate = record.evalBefore.mateIn !== undefined;
+    if (
+      pvUci !== bestMove ||
+      bestMove !== record.bestMoveUci ||
+      depthBefore !== depthAfter ||
+      record.variationId !== variationId ||
+      (bestMove === playedMoveUci &&
+        (rating === "1" || (!slowMate && ["2", "3", "2b"].includes(rating)))) ||
+      (bestMove !== playedMoveUci &&
+        (["7", "8"].includes(rating) ||
+          (rating === "9" && !nearBest(moves[index], selected))))
+    ) {
+      console.error("Review PV / rating mismatch", {
+        fen: plans[index].fen,
+        variationId,
+        depthBefore,
+        depthAfter,
+        bestMove,
+        rating,
+      });
+    }
+  }, [index, selected, plans, record, variationId, cache, moves]);
   useEffect(() => {
     const s = score(selected);
     if (s) hold(s);
   }, [selected]);
   useEffect(() => {
-    let active = true;
-    const engine = new Stockfish();
-    const refresh = () => render((n) => n + 1);
-    async function run() {
-      const missing = keys.filter((k) => !hydrated.has(k));
-      if (missing.length) {
-        const values = await getMany<Analysis>(missing).catch(() => []);
-        if (!active) return;
-        missing.forEach((key, i) => {
-          hydrated.add(key);
-          if (values[i]) cache.set(key, values[i]);
-        });
-        refresh();
+    let active = true,
+      dirty = false;
+    const flush = () => {
+      if (dirty) {
+        cache.save(owner);
+        dirty = false;
       }
-      // Prioritize the current position and both neighbors before the rest of the line.
-      const order = [
-        ...new Set([index, index - 1, index + 1, ...keys.map((_, i) => i)]),
-      ];
-      for (const i of order) {
-        const key = keys[i];
-        if (!active || !key || cache.has(key)) continue;
-        const fen = fens[i],
-          position = new Chess(fen);
-        if (position.isCheckmate() || position.isStalemate()) {
-          put(key, {
-            mock: false,
-            lines: [],
-            terminal: position.isCheckmate()
-              ? { mateIn: position.turn() === "w" ? -0 : 0 }
-              : { cp: 0 },
-          });
-        } else {
-          const { mock, lines, limit } = await engine.analyze(fen, { depth });
-          if (!active) return;
-          put(key, {
-            mock,
-            limit,
-            lines: lines.map(({ rank, cp, mateIn, pv }) => ({
+    };
+    const interval = setInterval(flush, 1200);
+    window.addEventListener("pagehide", flush);
+    async function search(i: number, fast: boolean, matchDepth?: number) {
+      const p = plans[i];
+      if (!active || !p) return;
+      const { fen, key, depth } = p;
+      const full = cache.get(key),
+        quick = cache.get(p.fast);
+      if (
+        matchDepth === undefined &&
+        ((!fast && full && !full.mock) ||
+          quick?.terminal ||
+          (fast && quick && !quick.mock))
+      )
+        return;
+      const game = new Chess(fen);
+      let result: Analysis;
+      if (game.isCheckmate() || game.isDraw()) {
+        result = {
+          mock: false,
+          lines: [],
+          terminal: game.isCheckmate()
+            ? { mateIn: game.turn() === "w" ? -0 : 0 }
+            : { cp: 0 },
+        };
+      } else {
+        const { mock, lines, limit } = await engine.analyze(fen, {
+          depth,
+          fast,
+          multipv: fast || matchDepth !== undefined ? 1 : 3,
+          matchDepth,
+        });
+        if (!active) return;
+        if (mock && quick && !quick.mock) return;
+        result = {
+          mock,
+          limit,
+          depth: lines[0]?.depth,
+          bestMoveUci: mock ? undefined : lines[0]?.pv[0],
+          lines: lines
+            .filter((l) => l.depth === lines[0]?.depth)
+            .map(({ rank, cp, mateIn, pv }) => ({
               rank,
               cp,
               mateIn,
               san: formatPvSan(fen, pv),
             })),
-          });
-          if (mock) {
-            refresh();
-            return;
-          }
+        };
+      }
+      if (matchDepth !== undefined) {
+        if (result.mock || (!result.terminal && result.depth !== matchDepth))
+          return;
+        cache.put(matchedKey(fen, matchDepth), result);
+      } else cache.put(fast ? p.fast : key, result);
+      dirty = true;
+      render((n) => n + 1);
+      return result.mock;
+    }
+
+    async function pair(i: number) {
+      if (!active || !plans[i + 1] || i < 0) return;
+      const p = plans[i],
+        full = cache.get(p.key);
+      const target = score(full) ? p.depth : quickDepth;
+      const before = target === quickDepth ? cache.get(p.fast) : full;
+      if (!score(before) || before?.terminal) return;
+      const depth = reached(before, target);
+      if (!cache.matched(plans[i + 1].fen, target, depth))
+        await search(i + 1, false, depth);
+    }
+    async function focus() {
+      if (await search(index, false)) return true;
+      if (index > 0 && active) {
+        if (await search(index - 1, false)) return true;
+        await pair(index - 1);
+      }
+      await pair(index);
+    }
+    async function run() {
+      await store.ready;
+      if (!active) return;
+      markLoaded(cache);
+      const focusAt = performance.now() + 260;
+      let focused = false;
+      for (const i of new Set([index, index - 1, index + 1, ...plans.keys()])) {
+        if (!active) return;
+        if (!focused && performance.now() >= focusAt) {
+          focused = true;
+          if (await focus()) return;
         }
-        refresh();
+        if (await search(i, true)) return;
+        if (i > 0) await pair(i - 1);
+      }
+      if (!focused && active) {
+        await new Promise((r) =>
+          setTimeout(r, Math.max(0, focusAt - performance.now())),
+        );
+        if (active) await focus();
       }
     }
-    void run().catch(() => {});
+    void run().catch((error) => {
+      if (active && error.name !== "AbortError") console.error(error);
+    });
     return () => {
       active = false;
       engine.stop();
+      clearInterval(interval);
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
-  }, [keys, fens, index, depth]);
+  }, [store, cache, owner, plans, index]);
   return {
     analysis: selected,
     evaluation: score(selected) ?? previous ?? {},
-    pending: !selected && hydrated.has(keys[index]),
-    positions: keys.map((k) => cache.get(k)),
+    pending: !selected && loaded === cache,
+    ratings,
+    records,
+    target: plans[index].depth,
   };
 }

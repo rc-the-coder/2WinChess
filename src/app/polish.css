@@ -100,6 +100,12 @@ footer .logo {
   height: 100%;
   position: relative;
 }
+.manualHighlight {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:#e33d3d66;
+}
 .mateTrap,
 .winnerCrown {
   position: absolute;
@@ -401,3 +407,18 @@ footer .logo {
     animation: none;
   }
 }
+
+.branchWarning {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ justify-content:space-between;
+ gap:6px;
+ padding:8px;
+ border:1px solid #70591d;
+ border-radius:8px;
+ color:#fde582;
+ background:#312c1b;
+ font-size:13px;
+}
+.branchWarning button {font-size:12px;margin:0}

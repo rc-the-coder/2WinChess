@@ -125,7 +125,8 @@ test("time cap preserves the last engine line", async ({ page }) => {
  onmessage=({data})=>{
  if(data==='uci')postMessage('uciok')
  if(data==='isready')postMessage('readyok')
- if(data.startsWith('go '))postMessage('info depth 15 multipv 1 score mate 3 pv e2e4')
+ if(data.includes('movetime')){postMessage('info depth 10 multipv 1 score cp 20 pv e2e4');postMessage('bestmove e2e4')}
+ else if(data.startsWith('go '))postMessage('info depth 15 multipv 1 score mate 3 pv e2e4')
  }`,
     }),
   );

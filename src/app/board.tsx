@@ -6,6 +6,7 @@ import { facet } from "../components/pieces";
 import { themes } from "../lib/preferences";
 import { useSettings } from "../components/Preferences";
 import { cueFor, sound } from "../lib/cues";
+import { useAnnotations } from "./use-annotations";
 
 const animationMs = 145;
 function mateMarkers(game: Chess) {
@@ -47,6 +48,8 @@ export function Board({
   preview?: boolean;
 }) {
   const { prefs } = useSettings();
+  const annotations = useAnnotations(fen, arrows);
+  const interactive = !preview && !miniature;
   const [light, dark] = themes[prefs.theme];
   const [from, setFrom] = useState("");
   const selectedSquare = useRef("");
@@ -164,6 +167,7 @@ export function Board({
   return (
     <div
       ref={root}
+      {...(interactive ? annotations.handlers : {})}
       contentEditable={false}
       className={
         (preview ? "preview" : "board") + " select-none caret-transparent"
@@ -174,14 +178,13 @@ export function Board({
           position: fen,
           id: miniature ? "settingsBoard" : "chessboard",
           pieces: prefs.pieces === "Facet" ? facet : undefined,
-          arrows,
-          clearArrowsOnClick: false,
+          arrows: annotations.arrows,
           boardOrientation: flipped ? "black" : "white",
           showNotation: !preview && !miniature,
           allowDragging: !!play && !mate && !promotion,
           canDragPiece: ({ square, piece }) =>
             !!square && own(square) && piece.pieceType[0] === game.turn(),
-          allowDrawingArrows: !preview && !miniature,
+          allowDrawingArrows: false,
           showAnimations: motion && !preview,
           animationDurationInMs: animationMs,
           onPieceDrag: ({ square, piece }) => {
@@ -197,6 +200,9 @@ export function Board({
           onPieceDragCancel: () => select(""),
           squareRenderer: ({ square, children }) => (
             <div className="squareSurface" style={styles[square]}>
+              {annotations.highlights.includes(square) && (
+                <span className="manualHighlight" aria-hidden="true" />
+              )}
               {children}
               {mate?.empty.has(square) && (
                 <span aria-hidden="true" className="mateTrap" />
@@ -231,6 +237,7 @@ export function Board({
             return move(sourceSquare, targetSquare);
           },
           onSquareClick: ({ square }) => {
+            annotations.clear();
             if (!play || mate || promotion || fen !== position.current) return;
             const source = selectedSquare.current;
             if (!source && repeated(square)) return;

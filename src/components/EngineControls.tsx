@@ -1,15 +1,18 @@
+import type { DepthMode } from "../lib/analysis-cache";
 import { useRef } from "react";
 import { LockKeyhole, X } from "lucide-react";
 import { tiers, engineEntitlement } from "../lib/engine-tier";
 import { arrowModes, type Modes } from "../lib/arrows";
 export function EngineControls({
+  target,
   depth,
   setDepth,
   modes,
   change,
 }: {
-  depth: number;
-  setDepth: (d: number) => void;
+  target: number;
+  depth: DepthMode;
+  setDepth: (d: DepthMode) => void;
   modes: Modes;
   change: (m: Modes) => void;
 }) {
@@ -20,7 +23,13 @@ export function EngineControls({
       <div className="depthRow">
         <span>Free · Depth cap {tier.cap}</span>
         <div role="group" aria-label="Stockfish depth">
-          Depth{" "}
+          <button
+            aria-label="Auto depth"
+            aria-pressed={depth === "auto"}
+            onClick={() => setDepth("auto")}
+          >
+            Auto{depth === "auto" ? " " + target : ""}
+          </button>
           {tier.depths.map((d) => (
             <button
               key={d}
@@ -32,6 +41,9 @@ export function EngineControls({
             </button>
           ))}
         </div>
+        {target < tier.cap && (
+          <button onClick={() => setDepth(tier.cap)}>Go deeper</button>
+        )}
         <button className="locked" onClick={() => modal.current?.showModal()}>
           <LockKeyhole size={13} /> Premium 21–22
         </button>
