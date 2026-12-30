@@ -11,6 +11,7 @@ test("free engine cap and move badge contract", () => {
   ]);
   expect(allowedDepth(22, "premium")).toBe(20);
   expect(labels).toEqual({
+    forced: "Forced",
     9: "Stunning",
     8: "Critical",
     7: "Best",
@@ -105,8 +106,8 @@ test("guest customization persists and muted moves stay silent", async ({
   page,
 }) => {
   await page.addInitScript(() => {
-    const start = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (at) {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (at) {
       document.body.dataset.sounds = String(
         Number(document.body.dataset.sounds ?? 0) + 1,
       );

@@ -223,14 +223,20 @@ footer .logo {
   background: #485264;
   color: white;
 }
+.review {
+ --best:#278347;
+ --critical:#45679b;
+ --stunning:#63d8ff;
+}
 .review .rating[data-rating="9"] {
-  background: #007a82;
+  background: var(--stunning);
+  color:#062f54;
 }
 .review .rating[data-rating="8"] {
-  background: #2c6ad5;
+  background: var(--critical);
 }
 .review .rating[data-rating="7"] {
-  background: #278347;
+  background: var(--best);
 }
 .review .rating[data-rating="6"] {
   background: #408051;

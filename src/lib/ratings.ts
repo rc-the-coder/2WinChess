@@ -11,6 +11,7 @@ export type Analysis = {
   lines: (Evaluation & { rank: number; san: string })[];
 };
 export const labels = {
+  forced: "Forced",
   "9": "Stunning",
   "8": "Critical",
   "2b": "Miss",
@@ -23,6 +24,36 @@ export const labels = {
   "1": "Awful",
 };
 export type Rating = keyof typeof labels;
+const forcedByMove = new WeakMap<ReviewMove, boolean>();
+export function isForced(move: ReviewMove) {
+  const cached = forcedByMove.get(move);
+  if (cached !== undefined) return cached;
+  const legalMoves = new Chess(move.before).moves();
+  const forced = legalMoves.length === 1;
+  forcedByMove.set(move, forced);
+  return forced;
+}
+export function retryRating(r?: Rating) {
+  return r === "2b" || r === "1" || r === "2";
+}
+export function savedRating(move: ReviewMove): Rating | undefined {
+  if (isForced(move)) return "forced";
+  const name = String(move.classification ?? "")
+    .trim()
+    .toLowerCase();
+  if (!name) return;
+  const legacy: Record<string, Rating> = {
+    brilliant: "9",
+    great: "8",
+    good: "5",
+    book: "4",
+    blunder: "1",
+  };
+  if (Object.hasOwn(legacy, name)) return legacy[name];
+  return (Object.keys(labels) as Rating[]).find(
+    (key) => key === name || labels[key].toLowerCase() === name,
+  );
+}
 export const inaccuracyCp = 55;
 export function score(a?: Analysis) {
   return a?.mock ? undefined : (a?.terminal ?? a?.lines[0]);
@@ -148,6 +179,7 @@ export function classify(
   after?: Analysis,
   book = false,
 ): Rating | undefined {
+  if (isForced(m)) return "forced";
   const a = score(before),
     b = score(after);
 

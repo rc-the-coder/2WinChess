@@ -30,6 +30,7 @@ export type MoveRecord = Readonly<{
   evalBefore: Readonly<Evaluation>;
   evalAfter: Readonly<Evaluation>;
   rating: Rating;
+  countsForAccuracy: boolean;
 }>;
 function snapshot({ cp, mateIn }: Evaluation) {
   return Object.freeze({ cp, mateIn });
@@ -108,6 +109,7 @@ export class AnalysisCache {
       evalBefore: snapshot(a),
       evalAfter: snapshot(b),
       rating,
+      countsForAccuracy: rating !== "forced",
     });
     entry.ratings.set(tag, { child, record });
     if (entry.ratings.size > 128)

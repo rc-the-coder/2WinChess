@@ -1,10 +1,5 @@
 import { Chess } from "chess.js";
-import type {
-  GameRecord,
-  MissPuzzle,
-  OpeningLesson,
-  PuzzleItem,
-} from "../types/chess";
+import type { GameRecord, MissPuzzle, OpeningLesson } from "../types/chess";
 import { detectOpening } from "./openings";
 export function parseGame(pgn: string, id: string): GameRecord {
   const chess = new Chess();
@@ -86,22 +81,7 @@ export const misses: MissPuzzle[] = [
     hint: "The bishop on c4 protects f7.",
   },
 ];
-export const puzzles: PuzzleItem[] = [
-  {
-    id: "mate",
-    title: "Mate in one",
-    fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
-    solution: "Rd8#",
-    hint: "Look at the back rank.",
-  },
-  {
-    id: "piece",
-    title: "Win a free piece",
-    fen: "6k1/5ppp/8/3b4/8/2N5/5PPP/6K1 w - - 0 1",
-    solution: "Nxd5",
-    hint: "Which bishop is undefended?",
-  },
-];
+export { puzzles } from "./puzzles";
 export const lessons: OpeningLesson[] = [
   {
     title: "Italian Game",

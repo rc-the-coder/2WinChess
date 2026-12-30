@@ -1,5 +1,8 @@
-import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { useState, useRef, useLayoutEffect, useMemo } from "react";
 import { Chess, SQUARES, type Move, type Square } from "chess.js";
+import { MoveSpotlight, type MoveEffect } from "./move-spotlight";
+import { useReducedMotion } from "./use-motion";
+import { RatingBadge } from "../components/RatingBadge";
 import { Crown } from "lucide-react";
 import { Chessboard, type Arrow } from "react-chessboard";
 import { facet } from "../components/pieces";
@@ -37,8 +40,10 @@ export function Board({
   arrows,
   finalFen,
   miniature = false,
+  effect,
 }: {
   miniature?: boolean;
+  effect?: MoveEffect;
   arrows?: Arrow[];
   finalFen?: string;
   fen: string;
@@ -61,14 +66,7 @@ export function Board({
   }
   const [promotion, setPromotion] = useState<[string, string]>();
   const root = useRef<HTMLDivElement>(null);
-  const [motion, allow] = useState(false);
-  useEffect(() => {
-    const pref = matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => allow(!pref.matches);
-    sync();
-    pref.addEventListener("change", sync);
-    return () => pref.removeEventListener("change", sync);
-  }, []);
+  const motion = !useReducedMotion();
   useLayoutEffect(() => {
     position.current = fen;
     select("");
@@ -204,6 +202,9 @@ export function Board({
                 <span className="manualHighlight" aria-hidden="true" />
               )}
               {children}
+              {lastMove?.to === square && effect?.rating && (
+                <RatingBadge rating={effect.rating} />
+              )}
               {mate?.empty.has(square) && (
                 <span aria-hidden="true" className="mateTrap" />
               )}
@@ -247,6 +248,24 @@ export function Board({
           },
         }}
       />
+      {effect &&
+        lastMove?.from &&
+        lastMove.to &&
+        /^[a-h][1-8]$/.test(lastMove.from) &&
+        /^[a-h][1-8]$/.test(lastMove.to) && (
+          <MoveSpotlight
+            key={[
+              effect.analysisRequestId,
+              effect.plyIndex,
+              effect.replay,
+            ].join(":")}
+            enabled={prefs.hypeFX !== false}
+            rating={effect.rating}
+            from={lastMove.from}
+            to={lastMove.to}
+            flipped={flipped}
+          />
+        )}
       {promotion && (
         <div className="promote">
           {["Queen", "Rook", "Bishop", "Knight"].map((name, i) => (

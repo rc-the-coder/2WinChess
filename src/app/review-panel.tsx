@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useLayoutEffect, useRef } from "react";
 import { DEFAULT_POSITION } from "chess.js";
 import Link from "next/link";
 import {
+  RotateCw,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -11,8 +12,9 @@ import type { GameRecord, MissPuzzle } from "../types/chess";
 import type { DepthMode } from "../lib/analysis-cache";
 import { formatEval, whitePercent } from "../lib/stockfish";
 import { useAnalysis } from "../lib/use-analysis";
-import { labels, type Analysis } from "../lib/ratings";
+import { playedUci, retryRating, labels, type Analysis } from "../lib/ratings";
 import { formatPvSan } from "../lib/review";
+
 import { Board } from "./board";
 import type { Move } from "chess.js";
 import { EngineControls } from "../components/EngineControls";
@@ -52,19 +54,61 @@ export function Review({
     ],
     [game.moves, moves],
   );
-  const [ply, setPly] = useState(0);
+  const [ply, setPly] = useState(() => {
+    const value = Number(
+      new URLSearchParams(window.location.search).get("ply"),
+    );
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  });
+
+  const [replay, repeat] = useState(0);
+  const strip = useRef<HTMLDivElement>(null);
   const last = fens.length - 1;
   const index = Math.max(0, Math.min(ply, last));
   const fen = fens[index];
   const current = index > 0 ? moves[index - 1] : undefined;
-  const { analysis, evaluation, records, ratings, target, pending } =
-    useAnalysis(owner, game.id + ":" + line, moves, fens, index, depth);
+  const lastMove = useMemo(() => {
+    if (!current || (current.from && current.to)) return current;
+    try {
+      const uci = playedUci(current);
+      return { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+    } catch {
+      return undefined;
+    }
+  }, [current]);
+  const {
+    analysisRequestId,
+    analysis,
+    evaluation,
+    records,
+    ratings,
+    target,
+    pending,
+  } = useAnalysis(owner, game.id + ":" + line, moves, fens, index, depth);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const follow = () => {
+      const active = el.querySelector<HTMLElement>('[aria-current="step"]');
+      el.scrollTop = active
+        ? active.offsetTop - (el.clientHeight - active.offsetHeight) / 2
+        : 0;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [index, line]);
   const best = analysis?.mock ? undefined : analysis?.bestMoveUci;
   const arrows = useMemo(
     () => reviewArrows(fen, modes, best, analysis),
     [fen, modes, best, analysis],
   );
   function navigate(next: number) {
+    if (next === index) {
+      repeat((n) => n + 1);
+      return;
+    }
     const move = moves[next - 1];
     if (next !== index && move)
       sound(
@@ -82,7 +126,7 @@ export function Review({
   useEffect(() => {
     if (demo || branch || !owner) return;
     ratings.forEach((r, i) => {
-      if (r !== "2b" || moves[i].classification === "miss") return;
+      if (!r || !retryRating(r) || moves[i].classification === "miss") return;
       const record = records[i];
       const solution =
         record && formatPvSan(moves[i].before, [record.bestMoveUci]);
@@ -91,7 +135,7 @@ export function Review({
         id: game.id + ":" + (i + 1),
         gameId: game.id,
         ply: i + 1,
-        title: "Missed chance - " + game.white + " vs " + game.black,
+        title: labels[r] + " · " + game.white + " vs " + game.black,
         fen: moves[i].before,
         solution,
         hint: "Look for a stronger alternative to " + moves[i].san + ".",
@@ -123,26 +167,69 @@ export function Review({
     setPly(index + 1);
   }
   return (
-    <section className="split review">
-      <div className="position">
-        <div
-          className="eval"
-          aria-label="White evaluation"
-          data-flipped={flipped}
-        >
-          <div style={{ height: whitePercent(evaluation) + "%" }} />
-          {(evaluation.cp !== undefined || evaluation.mateIn !== undefined) && (
-            <span>{formatEval(evaluation.cp, evaluation.mateIn)}</span>
+    <section
+      className="split review"
+      data-review-motion={prefs.hypeFX !== false ? "allow" : undefined}
+    >
+      <div className="stage">
+        <div className="position">
+          <div
+            className="eval"
+            aria-label="White evaluation"
+            data-flipped={flipped}
+          >
+            <div style={{ height: whitePercent(evaluation) + "%" }} />
+            {(evaluation.cp !== undefined ||
+              evaluation.mateIn !== undefined) && (
+              <span>{formatEval(evaluation.cp, evaluation.mateIn)}</span>
+            )}
+          </div>
+          <Board
+            effect={{
+              analysisRequestId,
+              plyIndex: index,
+
+              replay,
+              rating: ratings[index - 1],
+            }}
+            fen={fen}
+            lastMove={lastMove}
+            flipped={flipped}
+            play={play}
+            arrows={arrows}
+            finalFen={!branch && game.result !== "*" ? fens[last] : undefined}
+          />
+        </div>
+        <div className="transport">
+          {[ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight].map(
+            (Icon, i) => (
+              <button
+                key={i}
+                aria-label={["First", "Previous", "Next", "Last"][i]}
+                disabled={i < 2 ? !index : index === last}
+                onClick={() => navigate([0, index - 1, index + 1, last][i])}
+              >
+                <Icon />
+              </button>
+            ),
           )}
         </div>
-        <Board
-          fen={fen}
-          lastMove={current}
-          flipped={flipped}
-          play={play}
-          arrows={arrows}
-          finalFen={!branch && game.result !== "*" ? fens[last] : undefined}
-        />
+
+        <div ref={strip} className="moves" role="group" aria-label="Game moves">
+          {moves.map((m, i) => (
+            <button
+              key={i}
+              aria-current={index === i + 1 ? "step" : undefined}
+              className={index === i + 1 ? "dark" : ""}
+              onClick={() => navigate(i + 1)}
+            >
+              {m.before.split(" ")[5]}
+              {m.before.includes(" w ") ? ". " : "... "}
+              {m.san}
+              <RatingBadge rating={ratings[i]} />
+            </button>
+          ))}
+        </div>
       </div>
       <article>
         <select
@@ -238,51 +325,32 @@ export function Review({
             </button>
           </div>
         )}
-        <div className="moves">
-          {moves.map((m, i) => (
-            <button
-              key={i}
-              className={index === i + 1 ? "dark" : ""}
-              onClick={() => navigate(i + 1)}
-            >
-              {m.before.split(" ")[5]}
-              {m.before.includes(" w ") ? ". " : "... "}
-              {m.san}
-              <RatingBadge rating={ratings[i]} />
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          {[ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight].map(
-            (Icon, i) => (
-              <button
-                key={i}
-                aria-label={["First", "Previous", "Next", "Last"][i]}
-                disabled={i < 2 ? !index : index === last}
-                onClick={() => navigate([0, index - 1, index + 1, last][i])}
-              >
-                <Icon />
+        <div className="row ratingReadout">
+          <p>
+            {current?.san || "Start"}{" "}
+            {ratings[index - 1] && labels[ratings[index - 1]!]}{" "}
+            {!branch &&
+              retryRating(ratings[index - 1]) &&
+              (!demo || current?.classification === "miss") && (
+                <Link
+                  href={
+                    "/miss-puzzles?game=" +
+                    (current?.classification === "miss"
+                      ? "miss1&demo=1"
+                      : game.id + ":" + index)
+                  }
+                >
+                  Try again →
+                </Link>
+              )}
+          </p>
+          {prefs.hypeFX !== false &&
+            ["7", "8", "9"].includes(ratings[index - 1] ?? "") && (
+              <button className="replayFX" onClick={() => repeat((n) => n + 1)}>
+                <RotateCw size={14} /> Replay FX
               </button>
-            ),
-          )}
+            )}
         </div>
-
-        <p>
-          {current?.san || "Start"}{" "}
-          {ratings[index - 1] && labels[ratings[index - 1]!]}{" "}
-          {!branch && ratings[index - 1] === "2b" && (
-            <Link
-              href={
-                "/miss-puzzles?game=" +
-                (current?.classification === "miss"
-                  ? "miss1&demo=1"
-                  : game.id + ":" + index)
-              }
-            >
-              Try again →
-            </Link>
-          )}
-        </p>
         <EngineControls
           target={target}
           depth={depth}

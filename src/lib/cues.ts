@@ -1,6 +1,6 @@
 import type { Preferences } from "./preferences";
 import { Chess } from "chess.js";
-// Short, non-musical synthesized impacts. The second impulse marks castling.
+// Original pitch envelopes, rendered as short deterministic ticks.
 const sounds = {
   move: [390, 130, 0.08],
   capture: [225, 62, 0.15],
@@ -8,6 +8,9 @@ const sounds = {
   castle: [430, 150, 0.08],
   promotion: [390, 1190, 0.22],
   illegal: [140, 65, 0.16],
+  hint: [570, 930, 0.12],
+  solved: [620, 1540, 0.17],
+  retry: [285, 185, 0.14],
   end: [550, 110, 0.36],
 } as const;
 export type Cue = keyof typeof sounds;
@@ -34,32 +37,112 @@ export function sound(cue: Cue, key: string, prefs: Preferences) {
     const [start, end, seconds] = sounds[cue];
     const factor =
       prefs.pack === "Glass" ? 1.8 : prefs.pack === "Soft" ? 0.72 : 1;
-    for (const offset of cue === "castle" ? [0, 0.095] : [0]) {
-      const at = audio.currentTime + offset,
-        osc = audio.createOscillator(),
-        gain = audio.createGain();
-      osc.type =
-        cue === "illegal"
-          ? "sawtooth"
-          : prefs.pack === "Wood"
-            ? "triangle"
-            : "sine";
-      osc.frequency.setValueAtTime(start * factor, at);
-      osc.frequency.exponentialRampToValueAtTime(
-        end * factor,
-        at + seconds * 0.65,
-      );
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(
-        prefs.pack === "Soft" ? 0.06 : 0.14,
-        at + 0.004,
-      );
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
-      osc.connect(gain).connect(audio.destination);
-      osc.start(at);
-      osc.stop(at + seconds);
+    const peak = prefs.pack === "Soft" ? 0.06 : 0.14;
+    const buffer = audio.createBuffer(
+      1,
+      Math.ceil(seconds * audio.sampleRate),
+      audio.sampleRate,
+    );
+    const data = buffer.getChannelData(0);
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / audio.sampleRate;
+      const pitch =
+        start * Math.pow(end / start, Math.min(1, t / (seconds * 0.65)));
+      phase = (phase + (pitch * factor) / audio.sampleRate) % 1;
+      const wave =
+        prefs.pack === "Wood"
+          ? 1 - 4 * Math.abs(((phase + 0.25) % 1) - 0.5)
+          : Math.sin(2 * Math.PI * phase);
+      const envelope =
+        t < 0.004 ? t / 0.004 : (seconds - t) / (seconds - 0.004);
+      data[i] = wave * 0.0001 * Math.pow(peak / 0.0001, envelope);
+    }
+    for (const offset of cue === "castle" || cue === "solved"
+      ? [0, 0.09]
+      : [0]) {
+      const source = audio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audio.destination);
+      source.start(audio.currentTime + offset);
     }
   } catch {
     /* Playback may be disabled by the browser. */
   }
+}
+
+// Damp the upper partials quickly so these sounds sit behind the move tick.
+function ratingSound(bass: boolean) {
+  if (typeof AudioContext === "undefined") return;
+  try {
+    const audio = (context ??= new AudioContext());
+    if (audio.state === "suspended") void audio.resume().catch(() => {});
+    const duration = bass ? 0.48 : 0.29;
+    const buffer = audio.createBuffer(
+      1,
+      Math.ceil(duration * audio.sampleRate),
+      audio.sampleRate,
+    );
+    const data = buffer.getChannelData(0);
+    const tau = 2 * Math.PI;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / audio.sampleRate;
+      const attack = 1 - Math.exp(-t * 240);
+      if (bass) {
+        const phase = tau * (65 * t + 1.9 * (1 - Math.exp(-32 * t)));
+        data[i] =
+          0.21 *
+          attack *
+          Math.exp(-12 * t) *
+          (Math.sin(phase) + 0.3 * Math.sin(2 * phase));
+      } else {
+        data[i] =
+          0.068 *
+          attack *
+          Math.exp(-18 * t) *
+          (Math.sin(tau * 710 * t) +
+            0.25 * Math.exp(-15 * t) * Math.sin(tau * 1470 * t));
+      }
+    }
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audio.destination);
+    source.start();
+    return () => source.stop();
+  } catch {
+    /* Keep visuals available if audio is blocked. */
+  }
+}
+
+export function playRatingCue(tier: "8" | "9") {
+  const stunning = tier === "9";
+  const names = stunning
+    ? (process.env.NEXT_PUBLIC_STUNNING_CLIPS ?? "").split(",").filter(Boolean)
+    : [];
+  let stop: (() => void) | undefined;
+  let cancelled = false;
+  const fallback = () => {
+    if (!cancelled && !stop) stop = ratingSound(stunning);
+  };
+  const clips = names.map((name) => new Audio("/sounds/" + name + ".mp3"));
+  const timers = clips.map((clip) => {
+    const bass = clip.src.endsWith("stunningBass.mp3");
+    return setTimeout(
+      () => {
+        clip.volume = 0.35;
+        void clip.play().catch(() => {
+          if (bass) fallback();
+        });
+      },
+      bass ? 410 : 0,
+    );
+  });
+  if (!names.includes("stunningBass"))
+    timers.push(setTimeout(fallback, stunning ? 410 : 110));
+  return () => {
+    cancelled = true;
+    timers.forEach(clearTimeout);
+    clips.forEach((clip) => clip.pause());
+    stop?.();
+  };
 }

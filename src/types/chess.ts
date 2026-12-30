@@ -5,6 +5,7 @@ export type ReviewMove = {
   before: string;
   after: string;
   classification?:
+    | "forced"
     | "book"
     | "best"
     | "great"

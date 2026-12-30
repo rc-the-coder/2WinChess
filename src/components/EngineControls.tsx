@@ -1,3 +1,4 @@
+import { useSettings } from "./Preferences";
 import type { DepthMode } from "../lib/analysis-cache";
 import { useRef } from "react";
 import { LockKeyhole, X } from "lucide-react";
@@ -16,6 +17,8 @@ export function EngineControls({
   modes: Modes;
   change: (m: Modes) => void;
 }) {
+  const { prefs, change: save } = useSettings();
+  const hype = prefs.hypeFX !== false;
   const modal = useRef<HTMLDialogElement>(null),
     tier = engineEntitlement();
   return (
@@ -63,6 +66,14 @@ export function EngineControls({
             {arrowModes[k].label}
           </button>
         ))}
+        <button
+          aria-pressed={hype}
+          title="Spotlight standout moves. Plays even with device reduced motion on."
+          onClick={() => save({ hypeFX: !hype })}
+        >
+          <span style={{ background: hype ? "var(--gold)" : undefined }} />
+          Hype FX
+        </button>
       </div>
       <dialog ref={modal} className="premium">
         <div className="row">

@@ -1,4 +1,5 @@
 import {
+  LockKeyhole,
   BookOpen,
   Star,
   Check,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { labels, type Rating } from "../lib/ratings";
 const icons = {
+  forced: LockKeyhole,
   "9": Diamond,
   "8": Zap,
   "7": Star,

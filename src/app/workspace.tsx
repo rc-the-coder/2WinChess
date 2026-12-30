@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useEffect, useRef } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import { Board } from "./board";
 import { Review } from "./review-panel";
@@ -25,8 +25,8 @@ import {
   History,
   X,
 } from "lucide-react";
-import { puzzles, lessons } from "../lib/data";
-import type { PuzzleItem } from "../types/chess";
+import { puzzles } from "../lib/data";
+import { Practice, Lessons } from "./training";
 const tabs = [
   ["/", "Dashboard", LayoutDashboard, ""],
   ["/review", "Game Review", ScanSearch, ""],
@@ -83,6 +83,19 @@ export default function Workspace() {
   }
   const games = demo ? demoLibrary.games : lib.games,
     game = games.find((g) => g.id === id) || games[0];
+  const savedMisses = useMemo(
+    () =>
+      path === "/miss-puzzles"
+        ? lib.misses.filter((p) => {
+            try {
+              return new Chess(p.fen).moves().length > 1;
+            } catch {
+              return false;
+            }
+          })
+        : [],
+    [path, lib.misses],
+  );
   const home = path === "/",
     history = path === "/history";
   return (
@@ -147,9 +160,9 @@ export default function Workspace() {
         {warning && <p>{warning}</p>}
         {!owner &&
           !warning &&
-          ["/review", "/puzzles", "/miss-puzzles"].includes(path) && (
-            <p role="status">Loading library…</p>
-          )}
+          ["/review", "/puzzles", "/miss-puzzles", "/openings"].includes(
+            path,
+          ) && <p role="status">Loading library…</p>}
         {home && (
           <>
             {!owner ? (
@@ -297,10 +310,22 @@ export default function Workspace() {
             choose={choose}
           />
         )}
-        {owner && path === "/miss-puzzles" && !demo && !lib.misses.length ? (
+        {owner && path === "/miss-puzzles" && !demo && !savedMisses.length ? (
           <article className="empty">
             <h2>No misses yet</h2>
-            <p>Review a game to turn missed wins into puzzles.</p>
+            <Link
+              className="primary"
+              style={{ display: "inline-flex" }}
+              href="/review"
+            >
+              Review a game <ArrowRight size={16} />
+            </Link>
+            <p>
+              {identity.profile
+                ? "No saved positions have synced yet."
+                : "Sign in to sync your reviews, or practice locally as a guest."}{" "}
+              Review a game to save misses, mistakes and blunders.
+            </p>
             <button
               className="primary"
               onClick={() => {
@@ -315,20 +340,24 @@ export default function Workspace() {
           owner &&
           (path === "/puzzles" || path === "/miss-puzzles") && (
             <Practice
-              key={demo ? "demo" : "personal"}
+              key={owner + demo + path}
+              demo={demo}
+              personal={path === "/miss-puzzles"}
               items={
                 path === "/puzzles"
                   ? puzzles
                   : demo
                     ? demoLibrary.misses
-                    : lib.misses
+                    : savedMisses
               }
               solve={demo ? solveDemo : solve}
               solved={demo ? demoSolved : lib.solved}
             />
           )
         )}
-        {path === "/openings" && <Lessons />}
+        {path === "/openings" && owner && (
+          <Lessons key={owner + demo} games={games} demo={demo} />
+        )}
       </main>
       <footer>
         <Link className="logo" href="/">
@@ -378,125 +407,5 @@ export default function Workspace() {
         </form>
       </dialog>
     </PreferencesProvider>
-  );
-}
-function Practice({
-  items,
-  solve,
-  solved,
-}: {
-  items: PuzzleItem[];
-  solve: (s: string) => Promise<void>;
-  solved: string[];
-}) {
-  const [n, next] = useState(0),
-    [msg, say] = useState(""),
-    [done, finish] = useState(false);
-  useEffect(() => {
-    const target = new URLSearchParams(location.search).get("game");
-    const index = items.findIndex((item) => item.id === target);
-    if (index >= 0) next(index);
-  }, [items]);
-  const item = items[n] ?? items[0],
-    c = new Chess(item.fen);
-  if (done) c.move(item.solution);
-  return (
-    <section className="split">
-      <Board
-        flipped={item.fen.includes(" b ")}
-        fen={c.fen()}
-        play={
-          done
-            ? undefined
-            : async (m) => {
-                if (m === item.solution) {
-                  finish(true);
-                  await solve(item.id);
-                  say("Correct! " + m);
-                } else say("Try another move.");
-              }
-        }
-      />
-      <article>
-        <small>
-          {solved.filter((s) => items.some((t) => t.id === s)).length} /{" "}
-          {items.length} SOLVED
-        </small>
-        <h2>{item.title}</h2>
-        <p>
-          {msg ||
-            (c.turn() === "w" ? "White" : "Black") +
-              " to move. Click or drag a piece."}
-        </p>
-        {!done && <button onClick={() => say(item.hint)}>Hint</button>}
-        <button
-          className="dark"
-          onClick={() => {
-            next((n + 1) % items.length);
-            finish(false);
-            say("");
-          }}
-        >
-          {items.length === 1 ? "Retry" : "Next puzzle"}
-        </button>
-      </article>
-    </section>
-  );
-}
-function Lessons() {
-  const [n, pick] = useState(0),
-    [step, set] = useState(0),
-    [msg, say] = useState("");
-  const { tips, line } = lessons[n],
-    c = new Chess();
-  line.slice(0, step).forEach((m) => c.move(m));
-  return (
-    <section className="split">
-      <Board
-        fen={c.fen()}
-        play={
-          step === line.length
-            ? undefined
-            : (m) => {
-                if (m !== line[step])
-                  return say("Try " + line[step] + " instead.");
-                say("");
-                set(Math.min(step + 2, line.length));
-              }
-        }
-      />
-      <article>
-        <select
-          aria-label="Lesson"
-          value={n}
-          onChange={(e) => {
-            pick(+e.target.value);
-            set(0);
-            say("");
-          }}
-        >
-          {lessons.map((l, i) => (
-            <option key={i} value={i}>
-              {l.title}
-            </option>
-          ))}
-        </select>
-        <p>{line.slice(0, step).join(" ")}</p>
-        <h2>{line[step] ? "Play " + line[step] : "Lesson complete"}</h2>
-        <p>{msg || tips[step]}</p>
-        <h3>Pawn structure & plan</h3>
-        <p>{lessons[n].plan}</p>
-        <h3>Common mistake</h3>
-        <p>{lessons[n].mistake}</p>
-        <button
-          onClick={() => {
-            set(0);
-            say("");
-          }}
-        >
-          Restart
-        </button>
-      </article>
-    </section>
   );
 }

@@ -9,6 +9,7 @@ export type Preferences = {
   pieces: "Classic" | "Facet";
   pack: "Wood" | "Glass" | "Soft";
   muted: boolean;
+  hypeFX?: boolean;
 };
 export function preferences(input?: Partial<Preferences>): Preferences {
   return {
@@ -20,5 +21,6 @@ export function preferences(input?: Partial<Preferences>): Preferences {
     pack:
       input?.pack === "Glass" || input?.pack === "Soft" ? input.pack : "Wood",
     muted: input?.muted === true,
+    ...(typeof input?.hypeFX === "boolean" ? { hypeFX: input.hypeFX } : {}),
   };
 }

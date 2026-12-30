@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import { Stockfish, quickDepth } from "./stockfish";
 import { formatPvSan } from "./review";
-import { nearBest, score, type Analysis } from "./ratings";
+import { savedRating, nearBest, score, type Analysis } from "./ratings";
 import {
   AnalysisCache,
   positionKey,
@@ -44,6 +44,21 @@ export function useAnalysis(
       }),
     [fens, mode],
   );
+  // One focused request spans all quick, matching and MultiPV worker searches.
+  // Cached navigation also starts a new request, even without worker traffic.
+  const [focusRequest, setFocusRequest] = useState({
+    plans,
+    index,
+    variationId,
+    id: 1,
+  });
+  if (
+    focusRequest.plans !== plans ||
+    focusRequest.index !== index ||
+    focusRequest.variationId !== variationId
+  ) {
+    setFocusRequest({ plans, index, variationId, id: focusRequest.id + 1 });
+  }
   const [loaded, markLoaded] = useState<AnalysisCache>();
   const [tick, render] = useState(0);
   const [previous, hold] = useState<ReturnType<typeof score>>();
@@ -58,7 +73,11 @@ export function useAnalysis(
     const records = moves.map((m, i) =>
       cache.record(m, variationId, targets[i], !!openingAt(m.after)),
     );
-    return { positions, records, ratings: records.map((r) => r?.rating) };
+    return {
+      positions,
+      records,
+      ratings: records.map((r, i) => r?.rating ?? savedRating(moves[i])),
+    };
   }, [plans, cache, moves, tick, loaded, variationId]);
   const selected = positions[index];
   const record = records[index];
@@ -228,6 +247,7 @@ export function useAnalysis(
     };
   }, [store, cache, owner, plans, index]);
   return {
+    analysisRequestId: focusRequest.id,
     analysis: selected,
     evaluation: score(selected) ?? previous ?? {},
     pending: !selected && loaded === cache,

@@ -175,7 +175,10 @@ fieldset {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
+  *:not(
+    [data-review-motion="allow"] .impact,
+    [data-review-motion="allow"] .impact *
+  ),
   *::before,
   *::after {
     animation: none !important;
