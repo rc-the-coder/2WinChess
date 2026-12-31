@@ -133,4 +133,9 @@ test("queen-sacrifice badge and arrow agree after a matched depth upgrade", asyn
   await expect(page.locator(".review article")).toContainText("Qc6+ Stunning");
   await page.getByLabel("Previous", { exact: true }).click();
   await expect(page.locator(".impact")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Report", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: "Stunning!" });
+  await expect(row.getByRole("cell")).toHaveText(["1", "0"]);
+  await expect(row.locator('[data-rating="9"]')).toBeVisible();
 });

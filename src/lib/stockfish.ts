@@ -66,11 +66,13 @@ export class Stockfish {
       multipv = 3,
       fast = false,
       matchDepth,
+      searchMove,
     }: {
       depth?: number;
       multipv?: 1 | 2 | 3;
       fast?: boolean;
       matchDepth?: number;
+      searchMove?: string;
     } = {},
   ): Promise<Analysis> {
     this.stop();
@@ -153,7 +155,12 @@ export class Stockfish {
           } else if (data === "readyok" && !searching) {
             searching = true;
             send("position fen " + fen);
-            send("go depth " + target + (fast ? " movetime 140" : ""));
+            send(
+              "go depth " +
+                target +
+                (fast ? " movetime 140" : "") +
+                (searchMove ? " searchmoves " + searchMove : ""),
+            );
           } else if (searching) {
             const match = data.match(
               /info depth (\d+).* multipv (\d+) score (cp|mate) (-?\d+).* pv (.+)/,

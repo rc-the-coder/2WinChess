@@ -9,8 +9,19 @@ import {
 import { preferences, type Preferences } from "../lib/preferences";
 import { request, type Identity } from "../lib/account";
 
+import { preloadPack } from "../lib/cues";
 import { Volume2, VolumeX } from "lucide-react";
 
+export interface PreferenceSync {
+  hydrate: (identity: Identity) => Partial<Preferences> | undefined;
+  save: (owner: string, value: Preferences) => Promise<void>;
+}
+export const profileSync: PreferenceSync = {
+  hydrate: (identity) => identity.profile?.preferences,
+  async save(ownerKey, preferences) {
+    await request("account", { action: "preferences", ownerKey, preferences });
+  },
+};
 const Settings = createContext<{
   prefs: Preferences;
   change: (next: Partial<Preferences>) => void;
@@ -21,28 +32,33 @@ export function PreferencesProvider({
   owner,
   identity,
   children,
+  sync = profileSync,
 }: {
   owner: string;
   identity: Identity;
   children: ReactNode;
+  sync?: PreferenceSync;
 }) {
   const [prefs, set] = useState(preferences()),
     [warning, warn] = useState("");
   const queue = useRef(Promise.resolve());
   const key = "2win:preferences:" + owner;
   useEffect(() => {
+    if (owner) preloadPack(prefs.pack);
+  }, [owner, prefs.pack]);
+  useEffect(() => {
     if (!owner) return;
     try {
       set(
         preferences(
-          identity.profile?.preferences ??
+          sync.hydrate(identity) ??
             JSON.parse(localStorage.getItem(key) ?? "{}"),
         ),
       );
     } catch {
       set(preferences());
     }
-  }, [owner, identity, key]);
+  }, [owner, identity, key, sync]);
   function change(patch: Partial<Preferences>) {
     const next = { ...prefs, ...patch };
     set(next);
@@ -55,11 +71,7 @@ export function PreferencesProvider({
     if (identity.profile) {
       queue.current = queue.current
         .then(async () => {
-          await request("account", {
-            action: "preferences",
-            ownerKey: owner,
-            preferences: next,
-          });
+          await sync.save(owner, next);
           warn("");
         })
         .catch(() =>

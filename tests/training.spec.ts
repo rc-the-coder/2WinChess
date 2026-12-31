@@ -4,7 +4,8 @@ import { puzzles } from "../src/lib/puzzles";
 test("curated answers are legal and use canonical SAN", () => {
   for (const p of puzzles) {
     const board = new Chess(p.fen);
-    expect(board.move(p.solution, { strict: true }).san).toBe(p.solution);
+    for (const san of [p.solution, ...(p.continuation ?? [])])
+      expect(board.move(san, { strict: true }).san).toBe(san);
     if (p.theme === "Checkmate") expect(board.isCheckmate()).toBe(true);
   }
 });
@@ -110,5 +111,45 @@ test("guest review saves an Awful move for replay", async ({ page }) => {
       .locator('.stage [data-square="' + sq + '"]')
       .first()
       .click();
+  await expect(page.locator(".feedback")).toContainText("Correct!");
+});
+
+test("fork requires the follow-up after an automatic reply", async ({
+  page,
+}) => {
+  await page.goto("/puzzles");
+  await page.getByLabel("Theme", { exact: true }).selectOption("Fork");
+  for (const square of ["d5", "f6"])
+    await page
+      .locator('[data-square="' + square + '"]')
+      .first()
+      .click();
+  await expect(page.getByText("Nf6+ Ke7", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 / 1 SOLVED")).toBeVisible();
+  for (const square of ["f6", "h7"])
+    await page
+      .locator('[data-square="' + square + '"]')
+      .first()
+      .click();
+  await expect(page.locator(".feedback")).toContainText("Correct!");
+  await expect(page.getByText("1 / 1 SOLVED")).toBeVisible();
+});
+
+test("underpromotion plays through the fork", async ({ page }) => {
+  await page.goto("/puzzles?game=promote-fork");
+  await expect(
+    page.getByRole("heading", { name: "Choose a promotion" }),
+  ).toBeVisible();
+  const click = async (square: string) =>
+    page
+      .locator('[data-square="' + square + '"]')
+      .first()
+      .click();
+  await click("e7");
+  await click("e8");
+  await page.getByRole("button", { name: "Knight", exact: true }).click();
+  await expect(page.getByText("e8=N+ Kd7", { exact: true })).toBeVisible();
+  await click("e8");
+  await click("f6");
   await expect(page.locator(".feedback")).toContainText("Correct!");
 });

@@ -31,12 +31,12 @@ test("queen wins, equal trades and refuted sacrifices never earn Stunning", () =
   expect(grade("4k3/8/8/8/6b1/8/8/3QK3 b - - 0 6", "Bxd1", "Kxd1")).toBe("8");
   expect(grade(queen.replace("3q", "3n"), "Bxd8", "Kxd8")).toBe("8");
   const sacrifice = "4k3/5p2/8/8/2B5/8/8/3QK3 w - - 0 1";
-  expect(grade(sacrifice, "Bxf7+", "Kxf7")).toBe("9");
+  expect(grade(sacrifice, "Bxf7+", "Kxf7")).toBe("8");
   expect(grade(sacrifice, "Bxf7+", "Kxf7", -210)).not.toBe("9");
   expect(grade(sacrifice, "Bxf7+", "Kd7")).toBe("8");
   expect(grade(sacrifice, "Bxf7+", "Kxf7 Qxd8")).not.toBe("9");
   const recovery = "3qk3/5p2/8/8/2B5/8/8/3QK3 w - - 0 1";
-  expect(grade(recovery, "Bxf7+", "Kxf7 Qxd8")).toBe("8");
+  expect(grade(recovery, "Bxf7+", "Kxf7 Qxd8")).toBe("9");
 });
 test("manual arrows and highlights clear independently of engine arrows", async ({
   page,

@@ -1,3 +1,4 @@
+import { starter } from "./starter";
 import { get, update, del } from "idb-keyval";
 import { samples, misses, parseGame } from "./data";
 import { request, type Profile } from "./account";
@@ -65,16 +66,38 @@ async function guest(owner: string) {
   return data;
 }
 export async function load(owner: string) {
-  if (owner.startsWith("guest:")) return guest(owner);
+  if (owner.startsWith("guest:")) {
+    const data = await guest(owner),
+      games = [...data.games];
+    const signed = games.flatMap((g, i) => (g.source ? [i] : []));
+    for (let start = 0; start < signed.length; start += 20) {
+      const batch = signed.slice(start, start + 20);
+      const sources = await request<GameRecord["source"][]>("import", {
+        check: batch.map((i) => {
+          const { id, pgn, source } = games[i];
+          return { id, pgn, source };
+        }),
+      }).catch(() => []);
+      batch.forEach((i, j) => {
+        const g = games[i];
+        games[i] = parseGame(g.pgn, g.id, sources[j] ?? undefined);
+      });
+    }
+    return { ...data, games };
+  }
   const data = await request<Library & { ownerKey: string }>("library");
   if (data.ownerKey !== owner)
     throw Error("Account changed. Reload this page.");
   const games: GameRecord[] = [];
-  for (const { id, pgn } of data.games) {
+  for (const { id, pgn, source } of data.games) {
     const key = owner + "|" + id;
     let record = parsed.get(key);
-    if (!record || record.pgn !== pgn) {
-      record = parseGame(pgn, id);
+    if (
+      !record ||
+      record.pgn !== pgn ||
+      record.source?.signature !== source?.signature
+    ) {
+      record = parseGame(pgn, id, source);
       parsed.set(key, record);
       if (games.length % 10 === 9)
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -91,9 +114,9 @@ export async function save(owner: string, patch: Patch) {
   if (owner.startsWith("guest:"))
     return update<Library>(guestKey(owner), (v) => merge(v ?? empty, patch));
   const games = (patch.games ?? [])
-    .map(({ id, pgn }) => ({ id, pgn }))
+    .map(({ id, pgn, source }) => ({ id, pgn, source }))
     .reverse();
-  const puzzles = patch.misses ?? [];
+  const puzzles = [...(patch.misses ?? [])].reverse();
   for (let i = 0; i < Math.max(1, games.length, puzzles.length); i += 20) {
     await request("library", {
       ownerKey: owner,
@@ -108,7 +131,13 @@ export async function migrateGuest(profile: Profile) {
   const source = ownerKey(),
     target = ownerKey(profile);
   const data = await guest(source);
-  await save(target, data);
+  await save(target, { ...data, solved: [] });
+  const recent = await load(target);
+  const solved = data.solved.filter(
+    (id) => starter.has(id) || recent.misses.some((m) => m.id === id),
+  );
+  if (solved.length)
+    await request("library", { ownerKey: target, solved, guestProgress: true });
   if (memory.delete(source)) return;
   await del(guestKey(source));
   localStorage.setItem("2win:deviceId", crypto.randomUUID());

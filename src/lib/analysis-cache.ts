@@ -3,7 +3,7 @@ import { Chess } from "chess.js";
 import { get, set } from "idb-keyval";
 import { allowedDepth } from "./engine-tier";
 import {
-  classify,
+  classifyMove,
   playedUci,
   score,
   type Rating,
@@ -30,6 +30,7 @@ export type MoveRecord = Readonly<{
   evalBefore: Readonly<Evaluation>;
   evalAfter: Readonly<Evaluation>;
   rating: Rating;
+  stunningReason?: import("./stunning").StunningReason;
   countsForAccuracy: boolean;
 }>;
 function snapshot({ cp, mateIn }: Evaluation) {
@@ -98,7 +99,7 @@ export class AnalysisCache {
     ]);
     const hit = entry.ratings.get(tag);
     if (hit?.child === child) return hit.record;
-    const rating = classify(move, before, child, book);
+    const { rating, stunningReason } = classifyMove(move, before, child, book);
     if (!rating) return;
     const record = Object.freeze({
       fen: positionKey(move.before, ratingDepth).split("|")[0],
@@ -109,6 +110,7 @@ export class AnalysisCache {
       evalBefore: snapshot(a),
       evalAfter: snapshot(b),
       rating,
+      ...(stunningReason ? { stunningReason } : {}),
       countsForAccuracy: rating !== "forced",
     });
     entry.ratings.set(tag, { child, record });

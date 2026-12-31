@@ -16,7 +16,21 @@ export type ReviewMove = {
     | "blunder"
     | "miss";
 };
+export type Player = { name: string; rating?: number };
+export type Source = {
+  verified: boolean;
+  provider: "chesscom" | "lichess";
+  externalId: string;
+  url: string;
+  contentHash: string;
+  white?: Player;
+  black?: Player;
+  signature: string;
+};
 export type GameRecord = {
+  source?: Source;
+  whiteRating?: number;
+  blackRating?: number;
   id: string;
   white: string;
   black: string;
@@ -31,6 +45,7 @@ export type PuzzleItem = {
   title: string;
   fen: string;
   solution: string;
+  continuation?: string[];
   hint: string;
 };
 export type MissPuzzle = PuzzleItem & { gameId: string; ply: number };

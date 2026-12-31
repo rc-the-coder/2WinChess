@@ -476,3 +476,214 @@ main:has(.split) .heading {
     opacity: 0;
   }
 }
+
+.bestMoves {
+  padding: 8px 0;
+}
+.bestMoves > button:first-child {
+  color: var(--gold);
+  margin: 0 0 4px;
+}
+.bestMoves .candidate {
+  display: flex;
+  width: 100%;
+  padding: 10px;
+  flex-wrap: wrap;
+  margin: 4px 0;
+  border: 1px solid transparent;
+}
+.bestMoves .candidate[aria-pressed="true"] {
+  border-color: #7b6a28;
+}
+.candidate [aria-current] {
+  color: var(--gold);
+  text-decoration: underline;
+}
+.custom .packList {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 6px;
+}
+.packList .row {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.packList button {
+  padding: 9px;
+  font-size: 13px;
+  margin: 0;
+}
+.packList .packName {
+  flex: 1;
+  justify-content: start;
+}
+.packList [aria-pressed="true"] {
+  color: var(--gold);
+  background: #342c17;
+}
+
+.stunningBanner {
+  --entry: -18px;
+  --closed: inset(0 100% 0 0 round 8px);
+  position: absolute;
+  z-index: 101;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--stunning);
+  color: #062f54;
+  box-shadow: 0 2px 9px #001d3455;
+  font:
+    800 clamp(11px, 1vw, 14px)/1.15 Inter,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  letter-spacing: -0.02em;
+  animation: unfoldStunning 1.38s 0.1s cubic-bezier(0.2, 0.78, 0.22, 1) both;
+}
+.stunningBanner[data-side="left"] {
+  --entry: 18px;
+  --closed: inset(0 0 0 100% round 8px);
+}
+@keyframes unfoldStunning {
+  0%,
+  100% {
+    clip-path: var(--closed);
+    transform: translateX(var(--entry));
+    opacity: 0;
+  }
+  24%,
+  81% {
+    clip-path: inset(0 round 8px);
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.puzzleChooser {
+  max-width: 680px;
+  margin-inline: auto;
+  padding: clamp(16px, 4vw, 32px);
+}
+.puzzleChooser .filters {
+  margin-block: 16px;
+}
+.training details {
+  margin-block: 10px;
+  font-size: 14px;
+}
+.training summary {
+  cursor: pointer;
+  color: #facc15;
+  width: fit-content;
+}
+.trackerForm {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.accountDialog .trackerForm input {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.trackerForm select {
+  width: auto;
+}
+.accountDialog .tracked h3 {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 610px) {
+  .heading:has(.recentTrigger) {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .heading .recentTrigger {
+    font-size: 12px;
+    padding: 6px;
+  }
+}
+
+.gameReport table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.gameReport :is(th, td) {
+  text-align: center;
+  overflow-wrap: anywhere;
+  padding: 5px 0;
+  border-bottom: 1px solid #ffffff12;
+  font-weight: 500;
+}
+.gameReport th:first-child {
+  text-align: left;
+  width: 38%;
+  color: #bcc0c7;
+}
+.gameReport .rating {
+  vertical-align: middle;
+}
+.gameReport small {
+  display: block;
+  color: #a5aab3;
+  text-transform: capitalize;
+  font-size: 11px;
+}
+.gameReport strong,
+.reportSource a {
+  color: #facc15;
+}
+.gameReport :is(p, details),
+.reportSource {
+  font-size: 12px;
+  color: #abb1bb;
+  margin: 12px 0;
+  line-height: 1.5;
+}
+.playerAvatar {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 5px;
+  border-radius: 50%;
+  background: #30343a;
+  color: #facc15;
+  overflow: hidden;
+}
+.playerAvatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.review .panelTabs {
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+.review .panelTabs button {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.sourceLabel {
+  margin-left: auto;
+  color: #bcbfc6;
+  font-size: 11px;
+}
+.gameReport td strong {
+  color: #facc15;
+}
+@media (min-width: 741px) {
+  .review article:has(.gameReport) {
+    max-height: max(360px, calc(100dvh - 166px));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-color: #545862 transparent;
+  }
+}

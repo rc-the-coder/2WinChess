@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from "react";
+import { request, message } from "../lib/account";
 import Link from "next/link";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import {
@@ -33,13 +34,23 @@ function reviewUrl(id: string, demo: boolean, ply = 0) {
     (demo ? "&demo=1" : "")
   );
 }
+type Summary = Pick<Drill, "id" | "title" | "theme" | "rating" | "ply">;
+type Catalog = {
+  items: Summary[];
+  item?: Drill;
+  guest: boolean;
+  remaining: number | null;
+  opened: string[];
+};
 export function Practice({
+  premium,
   items,
   personal,
   demo,
   solve,
   solved,
 }: {
+  premium: boolean;
   items: Drill[];
   personal: boolean;
   demo: boolean;
@@ -52,7 +63,35 @@ export function Practice({
   useEffect(() => {
     pick(new URLSearchParams(location.search).get("game") ?? "");
   }, []);
-  const options = items.filter(
+  const [catalog, show] = useState<Catalog>(),
+    [error, say] = useState(""),
+    [busy, wait] = useState(false),
+    [refresh, reload] = useState(0);
+  useEffect(() => {
+    if (personal) return;
+    let live = true;
+    const update = () => {
+      say("");
+      request<Catalog>("puzzles")
+        .then((data) => {
+          if (live) show(data);
+        })
+        .catch((e) => {
+          if (live) say(message(e));
+        });
+    };
+    update();
+    const now = new Date(),
+      midnight = new Date(now);
+    midnight.setUTCHours(24, 0, 0, 100);
+    const timer = setTimeout(() => reload((v) => v + 1), +midnight - +now);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [personal, refresh]);
+  const pool: Summary[] = personal ? items : (catalog?.items ?? []);
+  const options = pool.filter(
     (p) =>
       (!theme || theme === p.theme) &&
       (!band ||
@@ -60,13 +99,60 @@ export function Practice({
           ? p.rating! < 900
           : band === "mid"
             ? p.rating! >= 900 && p.rating! < 1200
-            : p.rating! >= 1200)),
+            : band === "high"
+              ? p.rating! >= 1200 && p.rating! < 1500
+              : p.rating! >= 1500)),
   );
   const index = Math.max(
       0,
       options.findIndex((p) => p.id === id),
     ),
-    item = options[index];
+    selected = options[index];
+  const item = personal
+    ? items[index]
+    : catalog?.item?.id === selected?.id
+      ? catalog?.item
+      : undefined;
+  const auto =
+    !!catalog &&
+    (catalog.remaining === null || catalog.opened.includes(selected?.id));
+  const target = selected?.id;
+  useEffect(() => {
+    if (!target || personal || item || !auto) return;
+    let live = true;
+    request<Catalog>("puzzles", { id: target })
+      .then((data) => {
+        if (live) show(data);
+      })
+      .catch((e) => {
+        if (live) say(message(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [target, personal, item, auto, refresh]);
+  const quota = personal ? (
+    <small>
+      Latest {premium ? 25 : 5} misses &middot; {premium ? "Premium" : "Free"}
+    </small>
+  ) : catalog?.guest ? (
+    <small>Guest practice &middot; Sign in for the full selection</small>
+  ) : catalog?.remaining === null ? (
+    <small>Premium &middot; Unlimited puzzles</small>
+  ) : (
+    <>
+      <small>
+        {catalog?.remaining} of 5 new puzzles left &middot; Resets 00:00 UTC
+      </small>
+      <details>
+        <summary>Upgrade to Premium</summary>
+        <p>
+          Unlimited puzzles and your latest 25 misses. Paid upgrades are not
+          available yet.
+        </p>
+      </details>
+    </>
+  );
   const filters = !personal && (
     <div className="filters">
       <label>
@@ -80,7 +166,7 @@ export function Practice({
           }}
         >
           <option value="">All themes</option>
-          {[...new Set(items.map((p) => p.theme))].map((t) => (
+          {[...new Set(pool.map((p) => p.theme))].map((t) => (
             <option key={t}>{t}</option>
           ))}
         </select>
@@ -98,11 +184,73 @@ export function Practice({
           <option value="">All ratings</option>
           <option value="low">Under 900</option>
           <option value="mid">900–1199</option>
-          <option value="high">1200+</option>
+          <option value="high">1200-1499</option>
+          <option value="expert">1500+</option>
         </select>
       </label>
     </div>
   );
+  if (error)
+    return (
+      <article role="alert">
+        {error}
+        <button
+          onClick={() => {
+            say("");
+            reload((v) => v + 1);
+          }}
+        >
+          Reload puzzles
+        </button>
+      </article>
+    );
+  if (!personal && !catalog)
+    return <article role="status">Loading puzzles...</article>;
+  if (selected && !item)
+    return (
+      <article className="training puzzleChooser">
+        {quota}
+        {filters}
+        <h2>{selected.title}</h2>
+        {auto ? (
+          <p role="status">Loading position...</p>
+        ) : catalog?.remaining ? (
+          <button
+            className="dark"
+            disabled={busy}
+            onClick={async () => {
+              wait(true);
+              try {
+                show(await request<Catalog>("puzzles", { id: target }));
+              } catch (e) {
+                say(message(e));
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            {busy ? "Opening..." : "Start puzzle"}
+          </button>
+        ) : (
+          <p>Daily limit reached. Replay an opened puzzle for free.</p>
+        )}
+        <div className="drillList">
+          {options.map((o) => (
+            <button
+              key={o.id}
+              disabled={busy}
+              aria-pressed={target === o.id}
+              onClick={() => pick(o.id)}
+            >
+              {o.title}
+              <span>
+                {catalog?.opened.includes(o.id) ? "Replay" : o.rating}
+              </span>
+            </button>
+          ))}
+        </div>
+      </article>
+    );
   if (!item)
     return (
       <article className="training">
@@ -123,6 +271,7 @@ export function Practice({
       key={item.id}
       {...{ item, solve, solved, options, index, pick, demo }}
     >
+      {quota}
       {filters}
     </DrillBoard>
   );
@@ -140,7 +289,7 @@ function DrillBoard({
   item: Drill;
   solve: (s: string) => Promise<void>;
   solved: string[];
-  options: Drill[];
+  options: Summary[];
   index: number;
   pick: (id: string) => void;
   demo: boolean;
@@ -150,16 +299,33 @@ function DrillBoard({
     "ready" | "hint" | "wrong" | "correct" | "shown"
   >("ready");
   const { prefs } = useSettings();
-  const result = useMemo(() => {
+  const [step, advance] = useState(0);
+  const line = useMemo(() => {
     try {
-      return new Chess(item.fen).move(item.solution);
+      const c = new Chess(item.fen);
+      return [item.solution, ...(item.continuation ?? [])].map((m) =>
+        c.move(m),
+      );
     } catch {
-      return null;
+      return [];
     }
   }, [item]);
-  const done = state === "correct" || state === "shown";
+  const done = state === "correct" || state === "shown",
+    reply = !done && step % 2 === 1;
+  const result = line[step],
+    last = done ? line.at(-1) : line[step - 1];
+  const answer = line.map((m) => m.san).join(" ");
+  useEffect(() => {
+    if (!reply) return;
+    const timer = setTimeout(() => {
+      sound("move", item.id + step, prefs);
+      advance(step + 1);
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [reply, item.id, step, prefs]);
   const count = options.filter((p) => solved.includes(p.id)).length;
   const go = (delta: number) => {
+    advance(0);
     set("ready");
     pick(options[(index + delta + options.length) % options.length].id);
   };
@@ -169,16 +335,21 @@ function DrillBoard({
       <div className="stage">
         {result ? (
           <Board
-            fen={done ? result.after : item.fen}
+            fen={last?.after ?? item.fen}
             flipped={black}
-            lastMove={done ? result : undefined}
+            lastMove={last}
             play={
-              done
+              done || reply
                 ? undefined
                 : (san) => {
                     if (san !== result.san) {
                       set("wrong");
                       sound("retry", "wrong" + san, prefs);
+                      return;
+                    }
+                    if (step + 1 < line.length) {
+                      set("ready");
+                      advance(step + 1);
                       return;
                     }
                     set("correct");
@@ -230,20 +401,22 @@ function DrillBoard({
         )}
         <h2>{item.title}</h2>
         <p role="status" className={"feedback " + state}>
-          {state === "correct"
-            ? "Correct! " + item.solution
-            : state === "shown"
-              ? "Solution · " + item.solution
-              : state === "wrong"
-                ? "Try another move."
-                : state === "hint"
-                  ? item.hint
-                  : (black ? "Black" : "White") +
-                    " to move. Click or drag a piece."}
+          {reply
+            ? "Opponent replies..."
+            : state === "correct"
+              ? "Correct! " + answer
+              : state === "shown"
+                ? "Solution · " + answer
+                : state === "wrong"
+                  ? "Try another move."
+                  : state === "hint"
+                    ? item.hint
+                    : (black ? "Black" : "White") +
+                      " to move. Click or drag a piece."}
         </p>
         <div className="actions">
           <button
-            disabled={done}
+            disabled={done || reply}
             onClick={() => {
               set("hint");
               sound("hint", "hint" + item.id, prefs);
@@ -252,11 +425,22 @@ function DrillBoard({
             <Lightbulb size={16} />
             Hint
           </button>
-          <button disabled={done || !result} onClick={() => set("shown")}>
+          <button
+            disabled={done || reply || !result}
+            onClick={() => set("shown")}
+          >
             <Eye size={16} />
             Show solution
           </button>
         </div>
+        {step > 0 && !done && (
+          <p>
+            {line
+              .slice(0, step)
+              .map((m) => m.san)
+              .join(" ")}
+          </p>
+        )}
         {item.gameId && (
           <Link
             className="sourceGame"

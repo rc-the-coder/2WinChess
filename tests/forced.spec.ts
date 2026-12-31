@@ -44,7 +44,7 @@ test("forced recapture and only king escape override labels, mate loss and accur
     expect(retryRating(record?.rating)).toBe(false);
   }
 });
-test("reopened legacy move without coordinates replays FX, forced response has no effects", async ({
+test("unverified legacy diamonds are ignored, forced response has no effects", async ({
   page,
 }) => {
   const board = new Chess(fen);
@@ -138,20 +138,8 @@ test("reopened legacy move without coordinates replays FX, forced response has n
   await page.goto("/review?game=old");
   const first = page.locator(".moves button").first();
   await first.click();
-  await expect(page.locator(".board .rating")).toHaveAttribute(
-    "title",
-    "Stunning",
-  );
-  await expect(page.locator(".impact .streak")).toHaveCount(2);
-  await expect(page.locator(".impact")).toHaveCSS("opacity", "1");
+  await expect(first.locator('[data-rating="9"]')).toHaveCount(0);
   await expect(page.locator(".impact")).toHaveCount(0);
-  await first.click();
-  await expect(page.locator(".impact")).toBeVisible();
-  const toggle = page.getByRole("button", { name: "Hype FX" });
-  await toggle.click();
-  await expect(page.locator(".impact")).toHaveCount(0);
-  await toggle.click();
-  await expect(page.locator(".impact")).toBeVisible();
   await page.getByLabel("Next", { exact: true }).click();
   await expect(page.locator(".board .rating")).toHaveAttribute(
     "title",

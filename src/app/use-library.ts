@@ -22,10 +22,20 @@ export function useLibrary() {
   const known = useRef(new Set<string>());
   useEffect(() => {
     let live = true;
+    let identified = false;
     async function start() {
+      try {
+        const notification = sessionStorage.getItem("2win:syncWarning");
+        if (notification) {
+          warn(notification);
+          sessionStorage.removeItem("2win:syncWarning");
+        }
+      } catch {}
       const auth = await request("account"),
         key = ownerKey(auth.profile);
-      if (live) set(auth);
+      if (!live) return;
+      set(auth);
+      identified = !!auth.profile;
       const data = await load(key);
       if (!live) return;
       known.current = new Set(data.misses.map((m) => m.id));
@@ -36,8 +46,19 @@ export function useLibrary() {
       scope(key);
       update(data);
     }
-    start().catch((e) => {
-      if (live) warn(message(e));
+    start().catch(async (e) => {
+      if (live) {
+        warn(message(e));
+        if (!identified) {
+          const key = ownerKey();
+          const data = await load(key).catch(() => initial);
+          if (live) {
+            set({ configured: true, resend: false });
+            scope(key);
+            update(data);
+          }
+        }
+      }
     });
     function sync(e: StorageEvent) {
       if (e.key === "2win:identity") location.reload();
@@ -74,11 +95,29 @@ export function useLibrary() {
   }
   async function importGame(value: string, month?: string) {
     const games = await resolveGameInput(value, lib.games, month);
+    return importRecords(games);
+  }
+  async function importRecords(games: typeof lib.games) {
     const fresh = games.filter(
-      (game) => !lib.games.some((g) => g.id === game.id),
+      (game) =>
+        !lib.games.some(
+          (g) =>
+            g.id === game.id &&
+            (!game.source || game.source.signature === g.source?.signature),
+        ),
     );
     if (fresh.length) await append({ games: fresh });
     return games[0].id;
   }
-  return { identity, lib, owner, warning, addMiss, solve, importGame };
+  return {
+    setIdentity: set,
+    identity,
+    lib,
+    owner,
+    warning,
+    addMiss,
+    solve,
+    importRecords,
+    importGame,
+  };
 }

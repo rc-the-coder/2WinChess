@@ -56,7 +56,7 @@ test("Ng5 earns the diamond for a refuted natural capture, not the forced M1 pay
   ).toBe("7");
   expect(queen.san).toBe("Qe8+");
 });
-test("a refuted attack can qualify from a near-best MultiPV line", () => {
+test("a near-best move and an attack without acceptance do not qualify", () => {
   const attack = {
     ...after,
     lines: [after.lines[0], { ...natural, san: "Qf6 Qe8+ Rxe8 Rxe8#" }],
@@ -69,7 +69,7 @@ test("a refuted attack can qualify from a near-best MultiPV line", () => {
       { rank: 2, cp: 170, san: "Ng5" },
     ],
   });
-  expect(classify(setup, alternative(185), attack)).toBe("9");
+  expect(classify(setup, alternative(185), attack)).not.toBe("9");
   expect(classify(setup, alternative(230), attack)).not.toBe("9");
   expect(
     classify(setup, before, {
@@ -80,16 +80,19 @@ test("a refuted attack can qualify from a near-best MultiPV line", () => {
   expect(
     classify(setup, before, {
       ...after,
-      lines: [{ rank: 1, san: "Qxe2", cp: -200 }, natural],
+      lines: [
+        { rank: 1, san: "Qxe2", cp: -200 },
+        { ...natural, san: "Qf6 Qe8+ Rxe8 Rxe8#" },
+      ],
     }),
   ).not.toBe("9");
 });
-test("a decisive reply swing qualifies, ordinary threats and slower mates do not", () => {
+test("a score swing alone is insufficient and slower mates remain penalized", () => {
   const reply = (cp: number): Analysis => ({
     ...after,
     lines: [after.lines[0], { rank: 2, cp, san: "Qxg5 Qe8+" }],
   });
-  expect(classify(setup, before, reply(800))).toBe("9");
+  expect(classify(setup, before, reply(800))).toBe("7");
   expect(classify(setup, before, reply(200))).toBe("7");
   const mating: Analysis = {
     ...after,
@@ -104,7 +107,7 @@ test("a decisive reply swing qualifies, ordinary threats and slower mates do not
   expect(classify(setup, start(2), mating)).toBe("3");
 });
 
-test("34...Qe5+ 35.Rf4 blocks check and preserves mate without sacrificing the rook", () => {
+test("34...Qe5+ 35.Rf4 wins the queen if taken and mates if declined", () => {
   const board = new Chess("6Q1/7p/7k/8/3q4/3B2K1/8/5R2 b - - 0 34");
   board.move("Qe5+", { strict: true });
   expect(board.inCheck()).toBe(true);
@@ -134,7 +137,7 @@ test("34...Qe5+ 35.Rf4 blocks check and preserves mate without sacrificing the r
       { rank: 2, san: "Qxf4+ Kxf4", cp: 1050 },
     ],
   });
-  expect(cache.record(block, "main", 19, false)?.rating).toBe("8");
+  expect(cache.record(block, "main", 19, false)?.rating).toBe("9");
   // A cut-off capture or an immediate recovery is not a proven sacrifice.
 
   const winning = (san: string): Analysis => ({
@@ -144,13 +147,13 @@ test("34...Qe5+ 35.Rf4 blocks check and preserves mate without sacrificing the r
       { rank: 2, san: "Kh3", cp: 0 },
     ],
   });
-  for (const san of ["Qxf4+", "Qxf4+ Kxf4"]) {
+  for (const san of ["Qxf4+", "Qxf4+ Kh3"]) {
     expect(classify(block, winning("Rf4"), winning(san))).toBe("8");
   }
-  // With a different best defence, an accepted, unrecovered rook can qualify.
-  expect(classify(block, winning("Rf4"), winning("Qxf4+ Kh3"))).toBe("9");
+  // Acceptance followed by winning the queen gains material.
+  expect(classify(block, winning("Rf4"), winning("Qxf4+ Kxf4"))).toBe("9");
 });
-test("a speculative capture or attack cannot earn a diamond for an existing win", () => {
+test("acceptance leading to mate qualifies at any score, a mere attack does not", () => {
   for (const san of [natural.san, "Qf6 Qe8+ Rxe8 Rxe8#"]) {
     const alreadyWon = {
       ...before,
@@ -163,12 +166,28 @@ test("a speculative capture or attack cannot earn a diamond for an existing win"
         { ...natural, san },
       ],
     };
-    expect(classify(setup, alreadyWon, continuation)).toBe("7");
+    expect(classify(setup, alreadyWon, continuation)).toBe(
+      san === natural.san ? "9" : "7",
+    );
   }
   const forced = { ...before, lines: [{ rank: 1, san: "Ng5", mateIn: 3 }] };
   const attack = {
     ...after,
     lines: [{ rank: 1, san: "Qf6 Qe8+ Rxe8 Rxe8#", mateIn: 2 }, natural],
   };
-  expect(classify(setup, forced, attack)).toBe("7");
+  expect(classify(setup, forced, attack)).toBe("9");
+});
+
+test("Ng5 unlocks a verified mating refutation above +4, even with another win", () => {
+  for (const cp of [420, 650, 1200]) {
+    const high = {
+      ...before,
+      lines: [
+        { rank: 1, san: "Ng5", cp },
+        { rank: 2, san: "Qxe7", cp: cp - 10 },
+      ],
+    };
+    const response = { ...after, lines: [{ ...after.lines[0], cp }, natural] };
+    expect(classify(setup, high, response)).toBe("9");
+  }
 });

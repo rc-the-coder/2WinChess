@@ -176,6 +176,7 @@ fieldset {
 }
 @media (prefers-reduced-motion: reduce) {
   *:not(
+    [data-review-motion="allow"] .stunningBanner,
     [data-review-motion="allow"] .impact,
     [data-review-motion="allow"] .impact *
   ),

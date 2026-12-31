@@ -1,10 +1,13 @@
+export type Platform = "lichess" | "chesscom";
 export type Profile = {
-  preferences?: import("./preferences").Preferences;
+  preferences?: Partial<import("./preferences").Preferences>;
   userId: string;
   email: string;
   twoFactorEnabled: boolean;
   chesscomUsername?: string;
-  tracked: { usernameLower: string; isPrimary: boolean }[];
+  premium: boolean;
+  lichessUsername?: string;
+  tracked: { platform: Platform; usernameLower: string; isPrimary: boolean }[];
 };
 export type Identity = {
   configured: boolean;

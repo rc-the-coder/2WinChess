@@ -1,3 +1,6 @@
+import { databaseUrl } from "./database-url";
+import { readFileSync } from "node:fs";
+import { profileSettings } from "../lib/preferences";
 import postgres from "postgres";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
@@ -9,12 +12,24 @@ let client: ReturnType<typeof postgres> | undefined;
 export function db() {
   if (!process.env.DATABASE_URL)
     throw new Problem("Account storage is not configured.", 503);
-  return (client ??= postgres(process.env.DATABASE_URL, {
-    max: 3,
+  if (client) return client;
+  const url = databaseUrl(process.env.DATABASE_URL),
+    host = new URL(url).hostname;
+  return (client = postgres(url, {
+    max: process.env.DATABASE_POOL_SIZE === "1" ? 1 : 3,
     prepare: false,
     idle_timeout: 15,
-    ssl:
-      new URL(process.env.DATABASE_URL).hostname === "127.0.0.1" ? false : true,
+    ssl: ["127.0.0.1", "localhost"].includes(host)
+      ? false
+      : host.endsWith(".pooler.supabase.com")
+        ? {
+            ca: readFileSync(
+              process.cwd() + "/src/server/supabase-ca.crt",
+              "utf8",
+            ),
+            rejectUnauthorized: true,
+          }
+        : true,
   }));
 }
 export class Problem extends Error {
@@ -26,6 +41,18 @@ export class Problem extends Error {
   }
 }
 export function failure(e: unknown) {
+  if (e instanceof Error && "code" in e) {
+    if (e.code === "28P01")
+      return NextResponse.json(
+        { error: "Account database login failed. Check DATABASE_URL." },
+        { status: 503 },
+      );
+    if (["42P01", "42703"].includes(String(e.code)))
+      return NextResponse.json(
+        { error: "Account storage needs the latest Supabase SQL migrations." },
+        { status: 503 },
+      );
+  }
   if (e instanceof Problem)
     return NextResponse.json({ error: e.message }, { status: e.status });
   if (e instanceof ZodError)
@@ -52,11 +79,14 @@ export function checkOrigin(req: Request) {
   )
     throw new Problem("Invalid request.", 403);
 }
-export const configured = !!(
-  process.env.DATABASE_URL &&
-  process.env.SUPABASE_URL &&
-  process.env.SUPABASE_PUBLISHABLE_KEY
-);
+export const authUrl =
+  process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+export const authKey =
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+export const configured = !!(process.env.DATABASE_URL && authUrl && authKey);
 export const resend = !!(process.env.RESEND_API_KEY && process.env.RESEND_FROM);
 export const hash = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -84,17 +114,24 @@ export async function identity(): Promise<Identity> {
   const p = await current();
   if (!p) return { configured, resend };
   const tracked =
-    await db()`select username_lower as "usernameLower",is_primary as "isPrimary" from twin.tracked_chesscom_accounts where user_id=${p.user_id} order by is_primary desc,username_lower`;
+    await db()`select 'chesscom' as platform,username_lower as "usernameLower",is_primary as "isPrimary" from twin.tracked_chesscom_accounts where user_id=${p.user_id} union all select 'lichess',username_lower,is_primary from twin.tracked_lichess_accounts where user_id=${p.user_id} order by 1,3 desc,2`;
   return {
     configured,
     resend,
     profile: {
       userId: p.user_id,
       email: p.email,
-      preferences: p.preferences,
+      preferences: profileSettings(p.preferences),
+      premium: p.preferences?.premium === true,
+      lichessUsername: tracked.find(
+        (t) => t.platform === "lichess" && t.isPrimary,
+      )?.usernameLower,
       twoFactorEnabled: p.two_factor_enabled,
-      chesscomUsername: tracked.find((t) => t.isPrimary)?.usernameLower,
+      chesscomUsername: tracked.find(
+        (t) => t.platform === "chesscom" && t.isPrimary,
+      )?.usernameLower,
       tracked: tracked.map((t) => ({
+        platform: t.platform,
         usernameLower: t.usernameLower,
         isPrimary: t.isPrimary,
       })),

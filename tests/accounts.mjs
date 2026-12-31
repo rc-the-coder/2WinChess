@@ -15,6 +15,8 @@ await db.exec(
 );
 await db.exec(readFileSync("supabase/001_accounts.sql", "utf8"));
 await db.exec(readFileSync("supabase/002_preferences.sql", "utf8"));
+await db.exec(readFileSync("supabase/003_training.sql", "utf8"));
+await db.exec(readFileSync("supabase/004_verification.sql", "utf8"));
 const socket = new PGLiteSocketServer({
   db,
   port: 3433,
@@ -30,10 +32,21 @@ const provider = createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   if (req.url === "/mail") {
     otp = data.text.match(/\d{6}/)[0];
+    if (data.subject.includes("Welcome")) {
+      assert.match(data.html, /2WinChess/);
+      assert.ok(data.html.includes(otp));
+    }
     res.end("{}");
     return;
   }
   const email = data.email;
+  if (req.url === "/auth/v1/signup")
+    throw Error("Default Supabase confirmation triggered");
+  if (req.url === "/auth/v1/admin/users") {
+    assert.equal(data.email_confirm, true);
+    res.end(JSON.stringify({ id: ids[0], email }));
+    return;
+  }
   res.end(
     JSON.stringify({
       user: { id: ids[Number(email[0])], email },
@@ -62,8 +75,11 @@ const next = spawn(
     stdio: "inherit",
     env: {
       ...process.env,
+      // PGlite has a single backend connection.
+      DATABASE_POOL_SIZE: "1",
       DATABASE_URL: "postgres://postgres@127.0.0.1:3433/postgres",
       SUPABASE_URL: "http://127.0.0.1:3434",
+      SUPABASE_SECRET_KEY: "test-admin",
       SUPABASE_PUBLISHABLE_KEY: "test",
       RESEND_API_KEY: "test",
       RESEND_FROM: "test@example.com",
@@ -99,8 +115,126 @@ try {
     assert.equal(s, status, JSON.stringify({ action, path, s, j }));
     return j;
   };
+
+  const importGame = (link, status = 200) =>
+    api("import", { url: link }, "import", status);
+  for (const link of [
+    "lichess.org/AbCd1234/black#3",
+    "https://lichess.org/study/AbCd1234/Chapter1",
+    "https://lichess.org/study/AbCd1234",
+  ]) {
+    const result = await importGame(link);
+    assert.match(result.pgn, /d4 d5/);
+    assert.doesNotMatch(result.pgn, /Second/);
+  }
+  assert.equal(
+    (await importGame("https://www.chess.com/game/live/124")).id,
+    "cc-live-124",
+  );
+  assert.equal(
+    (await importGame("chess.com/analysis/game/daily/456")).id,
+    "cc-daily-456",
+  );
+  for (const [key, status] of [
+    ["Rate0001", 429],
+    ["Priv0001", 403],
+    ["Slow0001", 504],
+    ["bad", 400],
+  ])
+    await importGame("https://lichess.org/" + key, status);
+  await importGame("https://lichess.org.example.org/AbCd1234", 400);
+  await importGame("https://chess.com@lichess.org/AbCd1234", 400);
+
+  const proof = await importGame("https://lichess.org/AbCd1234");
+  assert.equal(proof.source.verified, false);
+  assert.equal(
+    (await importGame("https://www.chess.com/game/124")).source.verified,
+    true,
+  );
+  assert.equal(
+    (await importGame("https://www.chess.com/game/123")).source.verified,
+    false,
+  );
+  assert.equal(proof.source.white.name, "ActualWhite");
+  assert.equal(proof.source.contentHash.length, 64);
+  const checked = await api(
+    "check",
+    {
+      check: [
+        proof,
+        { ...proof, pgn: proof.pgn + " " },
+        { ...proof, source: { ...proof.source, verified: true } },
+        { ...proof, source: { ...proof.source, white: { name: "Fake" } } },
+      ],
+    },
+    "import",
+  );
+  assert.ok(checked[0]);
+  assert.equal(checked[1], null);
+  assert.equal(checked[2], null);
+  assert.equal(checked[3], null);
+  const guestPage = await browser.newPage();
+  await guestPage.goto(url + "/review");
+  for (const [link, id, move] of [
+    [
+      "https://lichess.org/study/AbCd1234/Chapter1",
+      "study-AbCd1234-Chapter1",
+      "d4",
+    ],
+    ["https://www.chess.com/game/124", "cc-live-124", "e4"],
+    ["https://www.chess.com/game/daily/456", "cc-daily-456", "c4"],
+  ]) {
+    await guestPage.getByText("Import PGN").click();
+    await guestPage.getByLabel("PGN", { exact: true }).fill(link);
+    await guestPage.getByText("Import & review").click();
+    await guestPage.waitForURL(url + "/review?game=" + id, { timeout: 5000 });
+    await guestPage
+      .locator(".moves button")
+      .first()
+      .filter({ hasText: move })
+      .waitFor({ timeout: 5000 });
+  }
+  await guestPage.goto(url + "/review");
+  await guestPage.getByText("Import PGN").click();
+  await guestPage.locator("textarea").fill("https://lichess.org/AbCd1234");
+  await guestPage.getByText("Import & review").click();
+  await guestPage.waitForURL(/game=li-AbCd1234/);
+  await guestPage.reload();
+  await guestPage.getByRole("button", { name: "Report", exact: true }).click();
+  await guestPage
+    .locator(".gameReport")
+    .getByText(/ActualWhite/)
+    .waitFor({ timeout: 5000 });
+  assert.doesNotMatch(
+    await guestPage.locator(".gameReport").innerText(),
+    /Fake|9999/,
+  );
+  assert.match(
+    await guestPage.locator(".gameReport").innerText(),
+    /Unverified PGN/,
+  );
+  await guestPage.close();
   const creds = { email: "0@example.com", password: "example-password" };
-  assert.equal((await api("signup", creds)).profile.userId, ids[0]);
+  assert.ok((await api("signup", creds)).challenge);
+  const pending = (
+    await db.query("select * from twin.challenges where purpose='signup'")
+  ).rows[0];
+  assert.equal(pending.code_hash.length, 64);
+  assert.notEqual(pending.code_hash, otp);
+  await api("signup", creds, "account", 429);
+  await api(null, {}, "library", 401);
+  await api(
+    "verify",
+    { code: otp === "000000" ? "000001" : "000000", password: creds.password },
+    "account",
+    401,
+  );
+  assert.equal(
+    (await api("verify", { code: otp, password: creds.password })).profile
+      .userId,
+    ids[0],
+  );
+  await api("verify", { code: otp, password: creds.password }, "account", 400);
   await api("track", { username: "Tester" });
   await api("track", { username: "Second" });
   assert.equal(
@@ -112,15 +246,64 @@ try {
     2,
   );
   assert.equal((await api("link", { link: "live-124" }, "chesscom")).length, 1);
+  const li = { platform: "lichess", username: "tester" };
+  await api("track", { ...li, username: "../bad" }, "account", 400);
+  assert.equal((await api("track", li)).profile.lichessUsername, "tester");
+  assert.equal((await api("sync", li, "lichess"))[0].id, "li-AbCd1234");
+  await api("track", { ...li, username: "Other" });
+  assert.equal(
+    (await api("primary", { ...li, username: "other" })).profile
+      .lichessUsername,
+    "other",
+  );
+  assert.equal(
+    (await api("remove", { ...li, username: "other" })).profile.lichessUsername,
+    "tester",
+  );
+  await api("remove", li);
+  await api("sync", li, "lichess", 400);
   const ownerKey = "user:" + ids[0];
   const settings = {
     pieces: "Facet",
     theme: "Midnight",
     pack: "Soft",
     muted: true,
+    mutedPacks: ["Stone"],
   };
-  await api("preferences", { ownerKey, preferences: settings });
+  await api("preferences", {
+    ownerKey,
+    preferences: { ...settings, premium: true },
+  });
+  const account = (await api(null)).profile;
+  assert.equal(account.premium, false);
+  const catalog = await api(null, {}, "puzzles");
+  assert.equal(catalog.remaining, 5);
+  assert(!catalog.items[0].solution);
+  for (const { id } of catalog.items.slice(0, 4))
+    await api("start", { id }, "puzzles");
+  assert.equal((await api("retry", { id: "mate" }, "puzzles")).remaining, 1);
+  const statuses = await page.evaluate(
+    async (ids) =>
+      Promise.all(
+        ids.map(
+          async (id) =>
+            (
+              await fetch("/api/puzzles", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id }),
+              })
+            ).status,
+        ),
+      ),
+    catalog.items.slice(4, 6).map((p) => p.id),
+  );
+  assert.deepEqual(statuses.sort(), [200, 429]);
+  await api("save", { ownerKey, solved: ["smother"] }, "library", 403);
+  await db.exec("update twin.puzzle_days set day=day-1");
+  assert.equal((await api(null, {}, "puzzles")).remaining, 5);
   assert.deepEqual((await api(null)).profile.preferences, settings);
+  await api("start", { id: "mate" }, "puzzles");
   await api(
     "save",
     {
@@ -142,6 +325,32 @@ try {
     "library",
   );
   assert.equal((await api(null, {}, "library")).misses[0].solution, "a4");
+  const miss = (await api(null, {}, "library")).misses[0];
+  await api(
+    "save",
+    {
+      ownerKey,
+      misses: Array.from({ length: 26 }, (_, i) => ({
+        ...miss,
+        id: "extra:" + i,
+      })),
+    },
+    "library",
+  );
+  const latest = (await api(null, {}, "library")).misses;
+  assert.equal(latest.length, 5);
+  assert.equal(latest[0].id, "extra:25");
+  await api("save", { ownerKey, solved: [miss.id] }, "library", 403);
+  await db.exec(
+    `update twin.profiles set preferences=preferences || '{"premium":true}'::jsonb`,
+  );
+  await api("preferences", { ownerKey, preferences: settings });
+  assert.equal((await api(null)).profile.premium, true);
+  assert.equal((await api(null, {}, "library")).misses.length, 25);
+  assert.equal(
+    (await api("start", { id: "smother" }, "puzzles")).remaining,
+    null,
+  );
   assert.ok((await api("toggle")).challenge);
   assert.ok((await api("verify", { code: otp })).profile.twoFactorEnabled);
   await api("logout");
@@ -177,11 +386,18 @@ try {
   await page.locator("textarea").fill('[White "GuestPlayer"]\n\n1. d4 d5 *');
   await page.getByText("Import & review").click();
   await page.waitForURL(/review\?game=/);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "2win:preferences:guest:" + localStorage.getItem("2win:deviceId"),
+      JSON.stringify({ theme: "Ocean", pack: "Soft", pieces: "Arc" }),
+    ),
+  );
   await page.getByLabel("Account", { exact: true }).click();
   await page.getByLabel("Email", { exact: true }).fill("1@example.com");
   await page.getByLabel("Password", { exact: true }).fill(creds.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByText("Profile", { exact: true }).click();
+  assert.equal((await api(null)).profile.preferences.theme, "Ocean");
   await page.getByText(/Move guest history/).click();
   await page.getByText("Profile", { exact: true }).click();
   assert.equal((await api(null, {}, "library")).games.length, 1);
@@ -190,10 +406,38 @@ try {
   await page.waitForURL(/review\?game=cc-live-124/);
   assert.equal((await api(null, {}, "library")).games.length, 3);
   await page.getByText("Import PGN").click();
-  await page.locator("textarea").fill("https://www.chess.com/game/live/123");
+  await page
+    .locator("textarea")
+    .fill("https://www.chess.com/game/123?ref=share");
   await page.getByText("Import & review").click();
   await page.waitForURL(/review\?game=cc-live-123/);
   assert.equal((await api(null, {}, "library")).games.length, 3);
+  await api("track", li);
+  await page.goto(url + "/history");
+  await page.getByRole("button", { name: "Recent games" }).click();
+  await page.getByRole("button", { name: /Lichess \/ tester/ }).click();
+  await page.locator("dialog[open] .drillList button").first().click();
+  await page.waitForURL(/review\?game=li-AbCd1234/);
+  const imported = (await api(null, {}, "library")).games.find(
+    (g) => g.id === "li-AbCd1234",
+  );
+  assert.equal(imported.source.verified, true);
+  assert.equal(imported.source.white.name, "ActualWhite");
+  await api(
+    "save",
+    {
+      ownerKey: "user:" + ids[1],
+      games: [{ ...imported, id: "spoof", pgn: "1. e4 *" }],
+    },
+    "library",
+  );
+  assert.ok(
+    !(await api(null, {}, "library")).games.find((g) => g.id === "spoof")
+      .source,
+  );
+  await page.goto(url + "/puzzles");
+  await page.getByText("Start puzzle").click();
+  await page.getByText(/4 of 5 new puzzles left/).waitFor();
   console.log(
     "Passed session gating, OTP, owner isolation, primary handles, link and monthly archive checks.",
   );

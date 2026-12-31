@@ -1,8 +1,9 @@
+import { missingAcceptances } from "./stunning";
 import { useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import { Stockfish, quickDepth } from "./stockfish";
 import { formatPvSan } from "./review";
-import { savedRating, nearBest, score, type Analysis } from "./ratings";
+import { playedUci, savedRating, score, type Analysis } from "./ratings";
 import {
   AnalysisCache,
   positionKey,
@@ -108,9 +109,7 @@ export function useAnalysis(
       record.variationId !== variationId ||
       (bestMove === playedMoveUci &&
         (rating === "1" || (!slowMate && ["2", "3", "2b"].includes(rating)))) ||
-      (bestMove !== playedMoveUci &&
-        (["7", "8"].includes(rating) ||
-          (rating === "9" && !nearBest(moves[index], selected))))
+      (bestMove !== playedMoveUci && ["7", "8", "9"].includes(rating))
     ) {
       console.error("Review PV / rating mismatch", {
         fen: plans[index].fen,
@@ -180,6 +179,7 @@ export function useAnalysis(
               rank,
               cp,
               mateIn,
+              pv,
               san: formatPvSan(fen, pv),
             })),
         };
@@ -213,6 +213,48 @@ export function useAnalysis(
       }
       await pair(index);
     }
+    async function verifyOffers(i: number) {
+      const m = moves[i],
+        p = plans[i];
+      if (!m || !active) return;
+      const full = cache.get(p.key);
+      const target = score(full) ? p.depth : quickDepth;
+      const before = target === quickDepth ? cache.get(p.fast) : full;
+      if (!before || before.bestMoveUci !== playedUci(m)) return;
+      const record = cache.record(m, variationId, target, !!openingAt(m.after));
+      if (!record || !["7", "8", "4"].includes(record.rating)) return;
+      const depth = record.ratingDepth,
+        fen = m.after;
+      const child = cache.matched(fen, target, depth);
+      if (!child || child.terminal) return;
+      const key =
+        cache.get(positionKey(fen, target)) === child
+          ? positionKey(fen, target)
+          : matchedKey(fen, depth);
+      const extra = [...(child.acceptances ?? [])];
+      for (const searchMove of missingAcceptances(m, child)) {
+        if (!active) return;
+        const result = await engine.analyze(fen, {
+          depth: target,
+          matchDepth: depth,
+          fast: target === quickDepth,
+          multipv: 1,
+          searchMove,
+        });
+        const line = result.lines[0];
+        if (!active || result.mock) return;
+        if (line?.depth !== depth || line.pv[0] !== searchMove) continue;
+        extra.push({ ...line, san: formatPvSan(fen, line.pv) });
+      }
+      if (
+        extra.length !== (child.acceptances?.length ?? 0) &&
+        cache.get(key) === child
+      ) {
+        cache.put(key, { ...child, acceptances: extra });
+        dirty = true;
+        render((n) => n + 1);
+      }
+    }
     async function run() {
       await store.ready;
       if (!active) return;
@@ -234,6 +276,10 @@ export function useAnalysis(
         );
         if (active) await focus();
       }
+      for (const i of new Set([index - 1, index, ...moves.keys()])) {
+        if (!active) return;
+        await verifyOffers(i);
+      }
     }
     void run().catch((error) => {
       if (active && error.name !== "AbortError") console.error(error);
@@ -245,10 +291,11 @@ export function useAnalysis(
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [store, cache, owner, plans, index]);
+  }, [store, cache, owner, plans, index, moves, variationId]);
   return {
     analysisRequestId: focusRequest.id,
     analysis: selected,
+    before: positions[index - 1],
     evaluation: score(selected) ?? previous ?? {},
     pending: !selected && loaded === cache,
     ratings,

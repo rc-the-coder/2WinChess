@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { UserRound, X } from "lucide-react";
-import { request, message, type Identity } from "../lib/account";
-import { hasGuest, migrateGuest } from "../lib/library";
+import { request, message, type Platform, type Identity } from "../lib/account";
+import { ownerKey, hasGuest, migrateGuest } from "../lib/library";
 import { Customization } from "../components/Customization";
 
 export function AccountPanel({
   identity,
+  onChange,
   openGame,
 }: {
+  onChange: (value: Identity) => void;
   identity: Identity;
   openGame: (value: string, month?: string) => Promise<void>;
 }) {
+  const [platform, select] = useState<Platform>("chesscom");
+  const pendingPassword = useRef("");
   const dialog = useRef<HTMLDialogElement>(null);
   const [custom, customize] = useState(false);
   const [state, set] = useState(identity),
@@ -50,18 +54,47 @@ export function AccountPanel({
         return;
       }
       if (next.challenge) {
+        pendingPassword.current =
+          action === "signup" ? String(data.password) : "";
         code(true);
         return;
       }
+      pendingPassword.current = "";
       if (next.profile?.userId !== p?.userId) {
         try {
           localStorage.setItem("2win:identity", String(Date.now()));
         } catch {
           /* storage can be disabled independently of cookies */
         }
-        location.replace(location.pathname);
+        if (next.profile) {
+          let guest;
+          try {
+            guest = JSON.parse(
+              localStorage.getItem("2win:preferences:" + ownerKey()) || "null",
+            );
+          } catch {}
+          if (guest)
+            try {
+              await request("account", {
+                action: "preferences",
+                ownerKey: ownerKey(next.profile),
+                preferences: { ...guest, ...next.profile.preferences },
+              });
+            } catch {
+              try {
+                sessionStorage.setItem(
+                  "2win:syncWarning",
+                  "Signed in. Guest settings could not sync.",
+                );
+              } catch {}
+            }
+        }
+        location.replace(
+          /^\/[a-z-]*$/.test(location.pathname) ? location.pathname : "/",
+        );
         return;
       }
+      onChange(next);
       set(next);
       code(false);
     });
@@ -122,13 +155,16 @@ export function AccountPanel({
                 onSubmit={(e) => {
                   e.preventDefault();
                   action("verify", {
+                    password: pendingPassword.current || undefined,
                     code: new FormData(e.currentTarget).get("code"),
                   });
                 }}
               >
                 <p>
-                  Enter the six-digit code sent to your account. It expires in
-                  ten minutes.
+                  {pendingPassword.current
+                    ? "Enter the six-digit code from 2WinChess to verify your email and create your account."
+                    : "Enter the six-digit code sent to your account."}{" "}
+                  It expires in ten minutes.
                 </p>
                 <input
                   required
@@ -140,13 +176,21 @@ export function AccountPanel({
                   maxLength={6}
                 />
                 <button className="dark">Verify</button>
-                <button type="button" onClick={() => code(false)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingPassword.current = "";
+                    code(false);
+                  }}
+                >
                   Cancel
                 </button>
               </form>
             ) : p ? (
               <>
-                <p>{p.email}</p>
+                <p>
+                  {p.email} &middot; {p.premium ? "Premium" : "Free"}
+                </p>
                 <button
                   disabled={!state.resend}
                   onClick={() => action("toggle")}
@@ -169,66 +213,88 @@ export function AccountPanel({
                     Move guest history and progress into this account
                   </button>
                 )}
-                <h3>Tracked Chess.com profiles</h3>
+                <h3>Tracked profiles</h3>
                 <p>
-                  Independent tool. No affiliation with Chess.com. Tracking uses
-                  public games only.
+                  Independent tool. Unaffiliated with Chess.com or Lichess.
+                  Tracking uses public games only.
                 </p>
                 <form
-                  className="row"
+                  className="row trackerForm"
                   onSubmit={(e) => {
                     e.preventDefault();
                     action("track", {
+                      platform,
                       username: new FormData(e.currentTarget).get("username"),
                     });
-                    e.currentTarget.reset();
                   }}
                 >
+                  <select
+                    aria-label="Platform"
+                    value={platform}
+                    onChange={(e) => select(e.target.value as Platform)}
+                  >
+                    <option value="chesscom">Chess.com</option>
+                    <option value="lichess">Lichess</option>
+                  </select>
                   <input
                     name="username"
-                    aria-label="Chess.com username"
+                    aria-label={
+                      platform === "lichess"
+                        ? "Lichess username"
+                        : "Chess.com username"
+                    }
                     placeholder="Username"
                     required
                   />
                   <button className="dark">Track</button>
                 </form>
                 <label>
-                  Archive month (blank for latest)
+                  Chess.com archive month (blank for latest)
                   <input
                     type="month"
                     value={month}
                     onChange={(e) => date(e.target.value)}
                   />
                 </label>
-                {p.tracked.map(({ usernameLower: name, isPrimary }) => (
-                  <div className="tracked" key={name}>
-                    <h3>
-                      {name} {isPrimary ? "★ Primary" : ""}
-                    </h3>
-                    <button
-                      onClick={() =>
-                        run(async () => {
-                          await openGame(name, month);
-                          dialog.current?.close();
-                        })
-                      }
-                    >
-                      Sync & review
-                    </button>
-                    {!isPrimary && (
+                {p.tracked.map(
+                  ({ platform, usernameLower: name, isPrimary }) => (
+                    <div className="tracked" key={platform + name}>
+                      <h3>
+                        {platform === "lichess" ? "Lichess" : "Chess.com"} /{" "}
+                        {name} {isPrimary ? "★ Primary" : ""}
+                      </h3>
                       <button
-                        onClick={() => action("primary", { username: name })}
+                        onClick={() =>
+                          run(async () => {
+                            await openGame(
+                              platform === "lichess" ? "lichess:" + name : name,
+                              month,
+                            );
+                            dialog.current?.close();
+                          })
+                        }
                       >
-                        Make primary
+                        Sync & review
                       </button>
-                    )}
-                    <button
-                      onClick={() => action("remove", { username: name })}
-                    >
-                      Untrack
-                    </button>
-                  </div>
-                ))}
+                      {!isPrimary && (
+                        <button
+                          onClick={() =>
+                            action("primary", { platform, username: name })
+                          }
+                        >
+                          Make primary
+                        </button>
+                      )}
+                      <button
+                        onClick={() =>
+                          action("remove", { platform, username: name })
+                        }
+                      >
+                        Untrack
+                      </button>
+                    </div>
+                  ),
+                )}
               </>
             ) : !state.configured ? (
               <p>

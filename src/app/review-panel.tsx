@@ -1,3 +1,5 @@
+import { Report } from "./report";
+import { useBestMoves } from "./best-moves";
 import { useEffect, useMemo, useState, useLayoutEffect, useRef } from "react";
 import { DEFAULT_POSITION } from "chess.js";
 import Link from "next/link";
@@ -12,7 +14,13 @@ import type { GameRecord, MissPuzzle } from "../types/chess";
 import type { DepthMode } from "../lib/analysis-cache";
 import { formatEval, whitePercent } from "../lib/stockfish";
 import { useAnalysis } from "../lib/use-analysis";
-import { playedUci, retryRating, labels, type Analysis } from "../lib/ratings";
+import {
+  playedUci,
+  retryRating,
+  ratingName,
+  labels,
+  type Analysis,
+} from "../lib/ratings";
 import { formatPvSan } from "../lib/review";
 
 import { Board } from "./board";
@@ -37,6 +45,7 @@ export function Review({
   games: GameRecord[];
   choose: (id: string) => void;
 }) {
+  const [report, showReport] = useState(false);
   const [flipped, flip] = useState(false);
   const [depth, setDepth] = useState<DepthMode>("auto");
   const [modes, change] = useState(defaults);
@@ -78,6 +87,7 @@ export function Review({
   }, [current]);
   const {
     analysisRequestId,
+    before,
     analysis,
     evaluation,
     records,
@@ -99,12 +109,19 @@ export function Review({
     observer.observe(el);
     return () => observer.disconnect();
   }, [index, line]);
+  const pv = useBestMoves(
+    analysisRequestId,
+    current,
+    before,
+    ratings[index - 1],
+  );
   const best = analysis?.mock ? undefined : analysis?.bestMoveUci;
   const arrows = useMemo(
     () => reviewArrows(fen, modes, best, analysis),
     [fen, modes, best, analysis],
   );
   function navigate(next: number) {
+    pv.close();
     if (next === index) {
       repeat((n) => n + 1);
       return;
@@ -175,6 +192,7 @@ export function Review({
         <div className="position">
           <div
             className="eval"
+            style={{ visibility: pv.active ? "hidden" : undefined }}
             aria-label="White evaluation"
             data-flipped={flipped}
           >
@@ -185,18 +203,22 @@ export function Review({
             )}
           </div>
           <Board
-            effect={{
-              analysisRequestId,
-              plyIndex: index,
+            effect={
+              pv.active
+                ? undefined
+                : {
+                    analysisRequestId,
+                    plyIndex: index,
 
-              replay,
-              rating: ratings[index - 1],
-            }}
-            fen={fen}
-            lastMove={lastMove}
+                    replay,
+                    rating: ratings[index - 1],
+                  }
+            }
+            fen={pv.fen ?? fen}
+            lastMove={pv.active ? pv.last : lastMove}
             flipped={flipped}
-            play={play}
-            arrows={arrows}
+            play={pv.active ? undefined : play}
+            arrows={pv.active ? pv.arrows : arrows}
             finalFen={!branch && game.result !== "*" ? fens[last] : undefined}
           />
         </div>
@@ -250,115 +272,157 @@ export function Review({
             </option>
           ))}
         </select>
-        <div className="row">
-          <h3>
-            {game.eco && <code>{game.eco}</code>} {game.opening}
-          </h3>
-          <button aria-pressed={flipped} onClick={() => flip(!flipped)}>
-            Flip board
+        <div className="panelTabs">
+          <button aria-pressed={!report} onClick={() => showReport(false)}>
+            Analysis
           </button>
+          <button aria-pressed={report} onClick={() => showReport(true)}>
+            Report
+          </button>
+          {!report && (
+            <small className="sourceLabel">
+              {branch
+                ? "Variation"
+                : game.source?.verified
+                  ? "Verified"
+                  : "Unverified PGN"}
+            </small>
+          )}
         </div>
-        {!!branches.length && (
-          <div className="row">
-            <select
-              aria-label="Review line"
-              value={line}
-              onChange={(e) => {
-                const id = Number(e.target.value);
-                selectLine(id);
-                setPly(
-                  id
-                    ? branches[id - 1].at + 1
-                    : (branch?.moves.findIndex(
-                        (m, i) => game.moves[i]?.san !== m.san,
-                      ) ?? 0),
-                );
-              }}
-            >
-              <option value={0}>Mainline</option>
-              {branches.map((b, i) => (
-                <option key={i} value={i + 1}>
-                  Variation {i + 1} · ply {b.at + 1} · {b.moves[b.at].san}
-                </option>
-              ))}
-            </select>
-            {branch && (
-              <button
-                onClick={() => {
-                  selectLine(branch.parent);
-                  setPly(branch.at);
-                }}
-              >
-                Return to {branch.parent ? "parent" : "mainline"}
+        {report ? (
+          branch ? (
+            <p>
+              Variation analysis is separate.{" "}
+              <button onClick={() => selectLine(0)}>
+                View mainline report
               </button>
-            )}
-          </div>
-        )}
-
-        {branches.length > 15 && (
-          <div className="branchWarning" role="status">
-            <span>{branches.length} scratch branches may slow review.</span>
-            <button
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    "Remove all " +
-                      branches.length +
-                      " scratch variations? The mainline and cached ratings will be kept.",
-                  )
-                )
-                  return;
-                if (branch)
-                  setPly(
-                    Math.max(
-                      0,
-                      branch.moves.findIndex(
-                        (m, i) => m.san !== game.moves[i]?.san,
-                      ),
-                    ),
-                  );
-                selectLine(0);
-                saveBranches([]);
-              }}
-            >
-              Prune scratch branches
-            </button>
-          </div>
-        )}
-        <div className="row ratingReadout">
-          <p>
-            {current?.san || "Start"}{" "}
-            {ratings[index - 1] && labels[ratings[index - 1]!]}{" "}
-            {!branch &&
-              retryRating(ratings[index - 1]) &&
-              (!demo || current?.classification === "miss") && (
-                <Link
-                  href={
-                    "/miss-puzzles?game=" +
-                    (current?.classification === "miss"
-                      ? "miss1&demo=1"
-                      : game.id + ":" + index)
-                  }
+            </p>
+          ) : (
+            <Report game={game} records={records} ratings={ratings} />
+          )
+        ) : (
+          <>
+            <div className="row">
+              <h3>
+                {game.eco && <code>{game.eco}</code>} {game.opening}
+              </h3>
+              <button aria-pressed={flipped} onClick={() => flip(!flipped)}>
+                Flip board
+              </button>
+            </div>
+            {!!branches.length && (
+              <div className="row">
+                <select
+                  aria-label="Review line"
+                  value={line}
+                  onChange={(e) => {
+                    const id = Number(e.target.value);
+                    selectLine(id);
+                    setPly(
+                      id
+                        ? branches[id - 1].at + 1
+                        : (branch?.moves.findIndex(
+                            (m, i) => game.moves[i]?.san !== m.san,
+                          ) ?? 0),
+                    );
+                  }}
                 >
-                  Try again →
-                </Link>
-              )}
-          </p>
-          {prefs.hypeFX !== false &&
-            ["7", "8", "9"].includes(ratings[index - 1] ?? "") && (
-              <button className="replayFX" onClick={() => repeat((n) => n + 1)}>
-                <RotateCw size={14} /> Replay FX
-              </button>
+                  <option value={0}>Mainline</option>
+                  {branches.map((b, i) => (
+                    <option key={i} value={i + 1}>
+                      Variation {i + 1} · ply {b.at + 1} · {b.moves[b.at].san}
+                    </option>
+                  ))}
+                </select>
+                {branch && (
+                  <button
+                    onClick={() => {
+                      selectLine(branch.parent);
+                      setPly(branch.at);
+                    }}
+                  >
+                    Return to {branch.parent ? "parent" : "mainline"}
+                  </button>
+                )}
+              </div>
             )}
-        </div>
-        <EngineControls
-          target={target}
-          depth={depth}
-          setDepth={setDepth}
-          modes={modes}
-          change={change}
-        />
-        <PositionAnalysis pending={pending} analysis={analysis} fen={fen} />
+
+            {branches.length > 15 && (
+              <div className="branchWarning" role="status">
+                <span>{branches.length} scratch branches may slow review.</span>
+                <button
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        "Remove all " +
+                          branches.length +
+                          " scratch variations? The mainline and cached ratings will be kept.",
+                      )
+                    )
+                      return;
+                    if (branch)
+                      setPly(
+                        Math.max(
+                          0,
+                          branch.moves.findIndex(
+                            (m, i) => m.san !== game.moves[i]?.san,
+                          ),
+                        ),
+                      );
+                    selectLine(0);
+                    saveBranches([]);
+                  }}
+                >
+                  Prune scratch branches
+                </button>
+              </div>
+            )}
+            <div className="row ratingReadout">
+              <p>
+                {current?.san || "Start"}{" "}
+                {ratings[index - 1] && ratingName(ratings[index - 1]!)}{" "}
+                {!branch &&
+                  retryRating(ratings[index - 1]) &&
+                  (!demo || current?.classification === "miss") && (
+                    <Link
+                      href={
+                        "/miss-puzzles?game=" +
+                        (current?.classification === "miss"
+                          ? "miss1&demo=1"
+                          : game.id + ":" + index)
+                      }
+                    >
+                      Try again →
+                    </Link>
+                  )}
+              </p>
+              {prefs.hypeFX !== false &&
+                ["7", "8", "9"].includes(ratings[index - 1] ?? "") && (
+                  <button
+                    className="replayFX"
+                    onClick={() => repeat((n) => n + 1)}
+                  >
+                    <RotateCw size={14} /> Replay FX
+                  </button>
+                )}
+            </div>
+            {pv.controls}
+            <EngineControls
+              target={target}
+              depth={depth}
+              setDepth={setDepth}
+              modes={modes}
+              change={change}
+            />
+            {!pv.active && (
+              <PositionAnalysis
+                pending={pending}
+                analysis={analysis}
+                fen={fen}
+              />
+            )}
+          </>
+        )}
       </article>
     </section>
   );

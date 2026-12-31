@@ -1,9 +1,14 @@
+import { useRef, useState, useEffect } from "react";
 import { Mute, useSettings } from "./Preferences";
 import { Board } from "../app/board";
-import { themes, type Preferences } from "../lib/preferences";
-import { sound } from "../lib/cues";
+import { packs, themes, type Preferences } from "../lib/preferences";
+import { playRatingCue, sound, type Cue } from "../lib/cues";
 export function Customization() {
   const { prefs, change, warning } = useSettings();
+  const [cue, select] = useState<Cue | "stunning">("move");
+  const stop = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => stop.current?.(), [prefs.muted, prefs.mutedPacks]);
+  const muted = prefs.mutedPacks ?? [];
   return (
     <div className="custom">
       <div className="swatch">
@@ -23,6 +28,7 @@ export function Customization() {
           >
             <option>Classic</option>
             <option>Facet</option>
+            <option>Arc</option>
           </select>
         </label>
         <label>
@@ -49,19 +55,76 @@ export function Customization() {
             sound("move", "preview:" + pack, { ...prefs, pack });
           }}
         >
-          <option>Wood</option>
-          <option>Glass</option>
-          <option>Soft</option>
+          {packs.map((p) => (
+            <option key={p}>{p}</option>
+          ))}
         </select>
       </label>
       <div>
         <Mute />
-        <button
-          disabled={prefs.muted}
-          onClick={() => sound("capture", "preview", prefs)}
-        >
-          Test
-        </button>
+      </div>
+      <div className="packList">
+        <label>
+          Preview sound
+          <select
+            aria-label="Preview sound"
+            value={cue}
+            onChange={(e) => select(e.target.value as typeof cue)}
+          >
+            {Object.entries({
+              move: "Move",
+              capture: "Capture",
+              check: "Check",
+              castle: "Castle",
+              end: "Game end",
+              stunning: "Stunning",
+            }).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {packs.map((pack) => {
+          const off = muted.includes(pack);
+          return (
+            <div className="row" key={pack}>
+              <button
+                className="packName"
+                aria-pressed={prefs.pack === pack}
+                onClick={() => change({ pack })}
+              >
+                {pack}
+              </button>
+              <button
+                aria-label={"Preview " + pack}
+                disabled={off || prefs.muted}
+                onClick={() => {
+                  stop.current?.();
+                  const options = { ...prefs, pack };
+                  stop.current =
+                    cue === "stunning"
+                      ? playRatingCue("9", options, true)
+                      : sound(cue, "preview:" + pack + cue, options);
+                }}
+              >
+                Preview
+              </button>
+              <button
+                aria-label={(off ? "Unmute " : "Mute ") + pack}
+                onClick={() =>
+                  change({
+                    mutedPacks: off
+                      ? muted.filter((p) => p !== pack)
+                      : [...muted, pack],
+                  })
+                }
+              >
+                {off ? "Unmute" : "Mute"}
+              </button>
+            </div>
+          );
+        })}
       </div>
       <p role="status">{warning || "Changes save automatically."}</p>
     </div>

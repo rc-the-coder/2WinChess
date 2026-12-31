@@ -119,6 +119,15 @@ test("flipped Qd1+ can replay a visible slash despite device reduced motion", as
   );
   await expect(layer).toHaveCSS("opacity", "1");
   await expect(page.locator("body")).toHaveAttribute("data-bass", "true");
+  const banner = page.locator(".stunningBanner");
+  await expect(banner).toHaveText("Stunning!");
+  await expect(banner).toHaveCSS("opacity", "1");
+  const diamond = await page.locator(".board .rating").boundingBox();
+  const label = await banner.boundingBox();
+  expect(label!.x).toBeGreaterThan(diamond!.x + diamond!.width - 1);
+  expect(label!.y).toBeGreaterThanOrEqual(
+    (await page.locator(".stage .board").boundingBox())!.y,
+  );
   await expect(page.locator(".board [data-square=d1] .rating")).toHaveAttribute(
     "title",
     "Stunning",

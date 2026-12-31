@@ -1,7 +1,11 @@
 import { Chess } from "chess.js";
 import type { GameRecord, MissPuzzle, OpeningLesson } from "../types/chess";
 import { detectOpening } from "./openings";
-export function parseGame(pgn: string, id: string): GameRecord {
+export function parseGame(
+  pgn: string,
+  id: string,
+  source?: GameRecord["source"],
+): GameRecord {
   const chess = new Chess();
   chess.loadPgn(pgn);
   const h = chess.getHeaders();
@@ -19,8 +23,15 @@ export function parseGame(pgn: string, id: string): GameRecord {
     id,
     pgn,
     moves,
-    white: h.White || "White",
-    black: h.Black || "Black",
+    source,
+    white: source ? (source.white?.name ?? "White") : h.White || "White",
+    black: source ? (source.black?.name ?? "Black") : h.Black || "Black",
+    whiteRating: source
+      ? source.white?.rating
+      : Number(h.WhiteElo) || undefined,
+    blackRating: source
+      ? source.black?.rating
+      : Number(h.BlackElo) || undefined,
     result: h.Result || "*",
     ...detectOpening(moves, h.Opening),
   };
@@ -81,7 +92,7 @@ export const misses: MissPuzzle[] = [
     hint: "The bishop on c4 protects f7.",
   },
 ];
-export { puzzles } from "./puzzles";
+
 export const lessons: OpeningLesson[] = [
   {
     title: "Italian Game",

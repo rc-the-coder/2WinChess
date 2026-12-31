@@ -5,7 +5,7 @@ import { useReducedMotion } from "./use-motion";
 import { RatingBadge } from "../components/RatingBadge";
 import { Crown } from "lucide-react";
 import { Chessboard, type Arrow } from "react-chessboard";
-import { facet } from "../components/pieces";
+import { pieceSets } from "../components/pieces";
 import { themes } from "../lib/preferences";
 import { useSettings } from "../components/Preferences";
 import { cueFor, sound } from "../lib/cues";
@@ -175,7 +175,7 @@ export function Board({
         options={{
           position: fen,
           id: miniature ? "settingsBoard" : "chessboard",
-          pieces: prefs.pieces === "Facet" ? facet : undefined,
+          pieces: pieceSets[prefs.pieces],
           arrows: annotations.arrows,
           boardOrientation: flipped ? "black" : "white",
           showNotation: !preview && !miniature,

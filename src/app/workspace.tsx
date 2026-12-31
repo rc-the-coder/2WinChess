@@ -25,7 +25,7 @@ import {
   History,
   X,
 } from "lucide-react";
-import { puzzles } from "../lib/data";
+import { RecentGames } from "./recent-games";
 import { Practice, Lessons } from "./training";
 const tabs = [
   ["/", "Dashboard", LayoutDashboard, ""],
@@ -43,11 +43,21 @@ const tabs = [
 export default function Workspace() {
   const path = usePathname(),
     router = useRouter();
-  const { lib, identity, owner, warning, addMiss, solve, importGame } =
-    useLibrary();
+  const {
+    lib,
+    setIdentity,
+    importRecords,
+    identity,
+    owner,
+    warning,
+    addMiss,
+    solve,
+    importGame,
+  } = useLibrary();
   const [err, error] = useState(""),
     [id, choose] = useState(""),
     [busy, wait] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [demo, setDemo] = useState(false);
   const [demoSolved, setDemoSolved] = useState<string[]>([]);
@@ -75,7 +85,9 @@ export default function Workspace() {
     setDemo(params.get("demo") === "1");
   }, []);
   async function openGame(value: string, month?: string) {
-    const target = await importGame(value, month);
+    showGame(await importGame(value, month));
+  }
+  function showGame(target: string) {
     setDemo(false);
     choose(target);
     dialog.current?.close();
@@ -86,16 +98,19 @@ export default function Workspace() {
   const savedMisses = useMemo(
     () =>
       path === "/miss-puzzles"
-        ? lib.misses.filter((p) => {
-            try {
-              return new Chess(p.fen).moves().length > 1;
-            } catch {
-              return false;
-            }
-          })
+        ? lib.misses
+            .filter((p) => {
+              try {
+                return new Chess(p.fen).moves().length > 1;
+              } catch {
+                return false;
+              }
+            })
+            .slice(0, identity.profile?.premium ? 25 : 5)
         : [],
-    [path, lib.misses],
+    [path, lib.misses, identity.profile?.premium],
   );
+  const verified = games.filter((g) => g.source?.verified);
   const home = path === "/",
     history = path === "/history";
   return (
@@ -119,7 +134,11 @@ export default function Workspace() {
           </div>
           <div className="tools">
             <Mute />
-            <AccountPanel identity={identity} openGame={openGame} />
+            <AccountPanel
+              onChange={setIdentity}
+              identity={identity}
+              openGame={openGame}
+            />
           </div>
         </nav>
       </header>
@@ -132,6 +151,15 @@ export default function Workspace() {
                 ? "Opening Lessons"
                 : tabs.find((t) => t[0] === path)?.[1]}
           </h1>
+          {(history || path === "/review") &&
+          identity.profile?.tracked.length ? (
+            <RecentGames
+              key={JSON.stringify(identity.profile.tracked)}
+              profile={identity.profile}
+              games={lib.games}
+              choose={async (game) => showGame(await importRecords([game]))}
+            />
+          ) : null}
           {(home || history || path === "/review") && (
             <button
               className="dark"
@@ -181,7 +209,10 @@ export default function Workspace() {
                   <BrandLogo height={68} />
                   <small>TwinChess</small>
                   <h2>Review your first game</h2>
-                  <p>Paste a PGN or Chess.com game link to get started.</p>
+                  <p>
+                    Paste a PGN, Lichess link or Chess.com game link to get
+                    started.
+                  </p>
                   <button
                     className="primary"
                     onClick={() => dialog.current?.showModal()}
@@ -206,7 +237,8 @@ export default function Workspace() {
                   </h2>
                   <p>
                     {game.opening} <b>·</b> {Math.ceil(game.moves.length / 2)}{" "}
-                    moves <b>·</b> {game.result}
+                    moves <b>·</b> {game.result} &middot;{" "}
+                    {game.source?.verified ? "Verified" : "Unverified PGN"}
                   </p>
                   <Link
                     className="primary"
@@ -238,18 +270,20 @@ export default function Workspace() {
         )}
         {history && owner && (
           <div className="cards">
-            {["Games", "White wins", "Black wins", "Draws"].map((s, i) => (
-              <article key={s}>
-                {s}
-                <h2>
-                  {i
-                    ? games.filter(
-                        (g) => g.result === ["", "1-0", "0-1", "1/2-1/2"][i],
-                      ).length
-                    : games.length}
-                </h2>
-              </article>
-            ))}
+            {["Verified games", "White wins", "Black wins", "Draws"].map(
+              (s, i) => (
+                <article key={s}>
+                  {s}
+                  <h2>
+                    {i
+                      ? verified.filter(
+                          (g) => g.result === ["", "1-0", "0-1", "1/2-1/2"][i],
+                        ).length
+                      : verified.length}
+                  </h2>
+                </article>
+              ),
+            )}
           </div>
         )}
         {(history || home) && owner && (
@@ -275,7 +309,10 @@ export default function Workspace() {
                   <strong>
                     {g.white} <em>vs</em> {g.black}
                   </strong>
-                  <span>{g.opening}</span>
+                  <span>
+                    {g.source?.verified ? "Verified" : "Unverified PGN"}{" "}
+                    &middot; {g.opening}
+                  </span>
                   <span>{Math.ceil(g.moves.length / 2)} moves</span>
                   <code>{g.result}</code>
                   <ChevronRight size={18} />
@@ -342,10 +379,11 @@ export default function Workspace() {
             <Practice
               key={owner + demo + path}
               demo={demo}
+              premium={identity.profile?.premium === true}
               personal={path === "/miss-puzzles"}
               items={
                 path === "/puzzles"
-                  ? puzzles
+                  ? []
                   : demo
                     ? demoLibrary.misses
                     : savedMisses
@@ -393,14 +431,37 @@ export default function Workspace() {
           </div>
           <textarea
             required
+            ref={input}
             name="pgn"
+            onChange={() => {
+              if (err) error("");
+            }}
             aria-label="PGN"
-            placeholder="Paste a PGN, Chess.com game link or tracked username…"
+            placeholder="Paste PGN, Lichess game or study URL, Chess.com game link or tracked username"
           />
-          <p>
-            {err ||
-              "Independent of Chess.com. Use public game links, tracked handles or PGN."}
-          </p>
+          {err ? (
+            <>
+              <p role="alert">{err}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  error("");
+                  if (input.current) {
+                    input.current.value = "";
+                    input.current.focus();
+                  }
+                }}
+              >
+                Paste PGN instead
+              </button>
+            </>
+          ) : (
+            <p>
+              Use a PGN, public Lichess game or study, Chess.com live or daily
+              link, or tracked handle. Study links open the first playable
+              chapter. Independent of both sites.
+            </p>
+          )}
           <button disabled={busy || !owner} className="dark">
             {busy ? "Loading…" : "Import & review"}
           </button>
