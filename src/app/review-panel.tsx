@@ -1,3 +1,4 @@
+import { PlayerName } from "./player-name";
 import { Report } from "./report";
 import { useBestMoves } from "./best-moves";
 import { useEffect, useMemo, useState, useLayoutEffect, useRef } from "react";
@@ -254,24 +255,33 @@ export function Review({
         </div>
       </div>
       <article>
-        <select
-          aria-label="Game"
-          value={game.id}
-          onChange={(e) => {
-            choose(e.target.value);
-            window.history.replaceState(
-              null,
-              "",
-              "?game=" + e.target.value + (demo ? "&demo=1" : ""),
-            );
-          }}
-        >
-          {games.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.white} vs {g.black} · {g.result}
-            </option>
-          ))}
-        </select>
+        <div className="gameChoice">
+          {game.source?.verified &&
+            (game.source.white?.flair || game.source.black?.flair) && (
+              <span aria-hidden="true">
+                <PlayerName game={game} side="white" /> vs{" "}
+                <PlayerName game={game} side="black" /> &middot; {game.result}
+              </span>
+            )}
+          <select
+            aria-label="Game"
+            value={game.id}
+            onChange={(e) => {
+              choose(e.target.value);
+              window.history.replaceState(
+                null,
+                "",
+                "?game=" + e.target.value + (demo ? "&demo=1" : ""),
+              );
+            }}
+          >
+            {games.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.white} vs {g.black} · {g.result}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="panelTabs">
           <button aria-pressed={!report} onClick={() => showReport(false)}>
             Analysis
@@ -458,7 +468,7 @@ function PositionAnalysis({
           <span className="pending">Analyzing…</span>
         ) : null
       ) : analysis.lines.length ? (
-        analysis.lines.map((l) => (
+        analysis.lines.slice(0,3).map((l) => (
           <p key={l.rank}>
             <strong>
               {analysis.mock ? "Legal move" : formatEval(l.cp, l.mateIn)}

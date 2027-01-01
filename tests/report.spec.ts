@@ -53,3 +53,49 @@ test("Lichess requires matching moves, player names and independent ratings", ()
   );
   expect(verifyGame(pgn, white, black, { ...data, moves: "d4" })).toBe(false);
 });
+
+test("reimport replaces an unverified game with the confirmed players", async ({
+  page,
+}) => {
+  let verified = false;
+  await page.route("**/api/import", (route) => {
+    const source = {
+      verified,
+      provider: "chesscom",
+      externalId: "live-125",
+      url: "https://www.chess.com/game/125",
+      contentHash: "test",
+      signature: verified ? "second" : "first",
+      ...(verified
+        ? {
+            white: { name: "Alice", rating: 814 },
+            black: { name: "Bob", rating: 826 },
+          }
+        : {}),
+    };
+    return route.fulfill({
+      json: route.request().postDataJSON().check
+        ? [source]
+        : {
+            id: "cc-live-125",
+            source,
+            pgn: '[White "Alice"]\n[Black "Bob"]\n\n1. e4 e5 *',
+          },
+    });
+  });
+  await page.goto("/review");
+  for (const confirmed of [false, true]) {
+    verified = confirmed;
+    await page.getByText("Import PGN").click();
+    await page.locator("textarea").fill("https://www.chess.com/game/125");
+    await page.getByText("Import & review").click();
+    const report = page.locator(".gameReport");
+    if (!(await report.isVisible()))
+      await page.getByRole("button", { name: "Report", exact: true }).click();
+    await expect(report).toContainText(
+      confirmed ? "Verified" : "Unverified PGN",
+    );
+    await expect(report).toContainText("Alice");
+    await expect(report).toContainText("Bob");
+  }
+});

@@ -69,12 +69,12 @@ test("best moves survive score disagreement and decisive positions saturate", ()
     expect(classify(m, after(0), after(-400))).toBe("1");
   }
 });
-test("accepted queen sacrifice earns Stunning only if it preserves the mate speed", () => {
+test("a mating sacrifice stays provisional at depth 19 and slower mates are penalized", () => {
   const m = new Chess("2kr4/1p1n4/8/8/5B2/5Q2/4B3/6K1 w - - 0 1").move("Qc6+");
   const cache = new AnalysisCache();
   cache.put(positionKey(m.before, 19), line(19, 0, m.lan, m.san, 2));
   for (const [distance, rating] of [
-    [1, "9"],
+    [1, "7"],
     [2, "3"],
     [5, "2"],
   ] as const) {
@@ -82,7 +82,9 @@ test("accepted queen sacrifice earns Stunning only if it preserves the mate spee
       positionKey(m.after, 19),
       line(19, 0, "b7c6", "bxc6 Ba6#", distance),
     );
-    expect(cache.record(m, "sac", 19, false)?.rating).toBe(rating);
+    const record = cache.record(m, "sac", 19, false);
+    expect(record?.rating).toBe(rating);
+    expect(record?.stunningCandidate).toBe(distance === 1 ? 2 : undefined);
   }
 });
 
@@ -102,7 +104,7 @@ test("queen-sacrifice badge and arrow agree after a matched depth upgrade", asyn
  const depth=Number(data.split(" ")[2]);
  const pv=black?"b7c6 e2a6":"f3c6 b7c6 e2a6";
  if(black&&depth===18)console.log("matched queen reply");
- postMessage("info depth "+depth+" multipv 1 score mate "+(black?-1:2)+" pv "+pv);
+ postMessage("info depth "+depth+" multipv 1 score "+(black?"mate -1":"cp 120")+" pv "+pv);
  postMessage("bestmove "+pv.split(" ")[0]);
  }
  }

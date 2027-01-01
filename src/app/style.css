@@ -550,3 +550,28 @@ main:has(.review) .heading {
     grid-template-columns: 100%;
   }
 }
+
+.playerFlair {
+  margin-inline-start: 4px;
+  vertical-align: middle;
+  object-fit: contain;
+}
+.gameChoice {
+  position: relative;
+  min-width: 0;
+}
+.gameChoice > span {
+  pointer-events: none;
+  position: absolute;
+  inset: 50% 30px auto 12px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gameChoice > span + select {
+  -webkit-text-fill-color: transparent;
+}
+.gameChoice option {
+  -webkit-text-fill-color: currentColor;
+}

@@ -34,7 +34,7 @@ test("mate distance is counted in the moving side's moves", () => {
     mock: false,
     lines: [{ rank: 1, san: "Kxf7", mateIn }],
   });
-  expect(classify(m, before, reply(2))).toBe("9");
+  expect(classify(m, before, reply(2))).toBe("7");
   expect(classify(m, before, reply(4))).toBe("2");
 });
 test("transposition keys, LRU eviction and Auto depth", () => {

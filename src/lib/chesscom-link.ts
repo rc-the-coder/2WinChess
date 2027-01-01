@@ -16,8 +16,16 @@ export type External = {
     id?: number | string;
   };
   source?: import("../types/chess").Source;
-  white?: { username: string; rating: number };
-  black?: { username: string; rating: number };
+  white?: {
+    username: string;
+    rating: number;
+    flair?: import("../types/chess").Flair;
+  };
+  black?: {
+    username: string;
+    rating: number;
+    flair?: import("../types/chess").Flair;
+  };
   url: string;
   pgn: string;
   end_time: number;

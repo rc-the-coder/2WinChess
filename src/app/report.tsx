@@ -1,3 +1,4 @@
+import { PlayerName } from "./player-name";
 import { estimatedRating } from "../lib/game-rating";
 import { useState } from "react";
 import type { GameRecord } from "../types/chess";
@@ -121,7 +122,7 @@ export function Report({
                   name={p.name}
                   provider={verified ? game.source?.provider : undefined}
                 />
-                {p.name}
+                <PlayerName game={game} side={p.side} />
                 <small>
                   {p.side} &middot; {p.rating ?? "Unrated"}
                 </small>

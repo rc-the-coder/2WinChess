@@ -6,14 +6,68 @@ import type { External } from "../lib/chesscom-link";
 function squareIndex(square: Square) {
   return square.charCodeAt(0) - 97 + 8 * (Number(square[1]) - 1);
 }
+const squares =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?";
 function tcn(move: Move) {
-  const squares =
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?";
   const from = squareIndex(move.from),
     to = squareIndex(move.to);
   if (!move.promotion) return squares[from] + squares[to];
   const index = 3 * "qnrb".indexOf(move.promotion) + (to % 8) - (from % 8) + 1;
   return squares[from] + "{~}(^)[_]@#$"[index];
+}
+// The public game can be complete before the monthly PGN archive catches up.
+export function callbackPgn(
+  moves: unknown,
+  count: unknown,
+  headers: Record<string, unknown> = {},
+) {
+  if (
+    typeof moves !== "string" ||
+    !moves.length ||
+    moves.length > 2000 ||
+    moves.length !== Number(count) * 2
+  )
+    return;
+  try {
+    const board = new Chess(
+      typeof headers.FEN === "string" ? headers.FEN : undefined,
+    );
+    for (const key of [
+      "Event",
+      "Site",
+      "Date",
+      "White",
+      "Black",
+      "WhiteElo",
+      "BlackElo",
+      "Result",
+      "TimeControl",
+      "Termination",
+      "ECO",
+    ]) {
+      const value = headers[key];
+      if (
+        (typeof value === "string" || typeof value === "number") &&
+        !/["\\\r\n]/.test(String(value))
+      )
+        board.setHeader(key, String(value));
+    }
+    for (let i = 0; i < moves.length; i += 2) {
+      const index = squares.indexOf(moves[i]);
+      if (index < 0) return;
+      const square = ("abcdefgh"[index % 8] +
+        (1 + Math.floor(index / 8))) as Square;
+      const pair = moves.slice(i, i + 2);
+      const move = board
+        .moves({ square, verbose: true })
+        .find((m) => tcn(m) === pair);
+      if (!move) return;
+      board.move(move);
+    }
+    return board.pgn();
+  } catch {
+    return;
+  }
 }
 function matchesPlayer(
   name: string | undefined,

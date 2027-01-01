@@ -145,6 +145,26 @@ try {
   await importGame("https://lichess.org.example.org/AbCd1234", 400);
   await importGame("https://chess.com@lichess.org/AbCd1234", 400);
 
+  const fresh = await importGame("https://www.chess.com/game/125?ref=share");
+  assert.match(fresh.pgn, /1\. e4 e5/);
+  assert.equal(fresh.source.verified, false);
+  const recent = await importGame("https://www.chess.com/game/128");
+  assert.equal(recent.source.verified, true);
+  assert.deepEqual(recent.source.white, { name: "tester", rating: 814 });
+  assert.deepEqual(recent.source.black, {
+    name: "other",
+    rating: 826,
+    flair: {
+      description: "Brilliant!!",
+      image: "https://images.chesscomfiles.com/chess-flair/chess/brilliant.png",
+    },
+  });
+  assert.equal(
+    (await importGame("https://www.chess.com/game/129")).source.verified,
+    false,
+  );
+  await importGame("https://www.chess.com/game/126", 404);
+  await importGame("https://www.chess.com/game/127", 400);
   const proof = await importGame("https://lichess.org/AbCd1234");
   assert.equal(proof.source.verified, false);
   assert.equal(

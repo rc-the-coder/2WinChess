@@ -72,6 +72,24 @@ test("spotlight follows flipped squares, replaces effects and respects Hype FX a
 test("flipped Qd1+ can replay a visible slash despite device reduced motion", async ({
   page,
 }) => {
+  // Stockfish already sees M2 because the queen sacrifice is the solution.
+  await page.route("**/engine/*.js", (r) =>
+    r.fulfill({
+      contentType: "application/javascript",
+      body: `
+  let fen="";
+  onmessage=({data})=>{
+    if(data==="uci")postMessage("uciok");
+    if(data==="isready")postMessage("readyok");
+    if(data.startsWith("position"))fen=data;
+    if(!data.startsWith("go "))return;
+    const pv=fen.includes("2Bq1B2")?"mate 2 pv d4d1 e3d1 e8e1":fen.includes(" w ")?"mate -1 pv e3d1 e8e1":"mate 1 pv e8e1";
+    postMessage("info depth "+data.split(" ")[2]+" multipv 1 score "+pv);
+    postMessage("bestmove "+pv.split(" ")[3]);
+  }
+  `,
+    }),
+  );
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start;

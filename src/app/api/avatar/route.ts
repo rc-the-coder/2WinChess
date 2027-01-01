@@ -5,14 +5,14 @@ export async function GET(req: NextRequest) {
     platform = params.get("provider");
   const fallback = () =>
     new Response(null, {
-      status: 404,
+      status: 204,
       headers: { "Cache-Control": "public,max-age=900" },
     });
   if (
     !/^[a-z0-9_-]{1,50}$/i.test(name) ||
     !["chesscom", "lichess"].includes(platform ?? "")
   )
-    return fallback();
+    return new Response(null, { status: 400 });
   try {
     const options = {
       next: { revalidate: 86400 },

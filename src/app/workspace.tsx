@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { PlayerName } from "./player-name";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
@@ -233,7 +234,8 @@ export default function Workspace() {
                     {demo ? "DEMO GAME" : "LATEST GAME"}
                   </small>
                   <h2>
-                    {game.white} <em>vs</em> {game.black}
+                    <PlayerName game={game} side="white" /> <em>vs</em>{" "}
+                    <PlayerName game={game} side="black" />
                   </h2>
                   <p>
                     {game.opening} <b>·</b> {Math.ceil(game.moves.length / 2)}{" "}
@@ -307,7 +309,8 @@ export default function Workspace() {
                 >
                   <History size={19} />
                   <strong>
-                    {g.white} <em>vs</em> {g.black}
+                    <PlayerName game={g} side="white" /> <em>vs</em>{" "}
+                    <PlayerName game={g} side="black" />
                   </strong>
                   <span>
                     {g.source?.verified ? "Verified" : "Unverified PGN"}{" "}

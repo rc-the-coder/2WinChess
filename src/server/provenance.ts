@@ -10,9 +10,22 @@ const key =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.DATABASE_URL ||
   secret();
+const flairSchema = z.object({
+  image: z
+    .string()
+    .max(300)
+    .regex(
+      /^https:\/\/images\.chesscomfiles\.com\/chess-flair\/(?:[a-z0-9_-]+\/)+[a-z0-9_-]+\.png$/i,
+    ),
+  description: z.string().trim().min(1).max(120),
+});
+export function chessFlair(value: unknown) {
+  return flairSchema.safeParse(value).data;
+}
 const player = z.object({
   name: z.string().regex(/^[A-Za-z0-9_-]{1,50}$/),
   rating: z.number().int().positive().optional(),
+  flair: flairSchema.optional(),
 });
 const schema = z.object({
   verified: z.boolean(),
@@ -46,14 +59,14 @@ export function validated(id: string, pgn: string, input: unknown) {
   )
     return expected;
 }
-function identity(name?: string, rating?: number) {
-  return player.safeParse({ name, rating }).data;
+function identity(name?: string, rating?: number, flair?: unknown) {
+  return player.safeParse({ name, rating, flair: chessFlair(flair) }).data;
 }
 export function chessSource(g: External) {
   const externalId = linkKey(g.url);
   if (!externalId || !g.pgn) return;
-  const white = identity(g.white?.username, g.white?.rating),
-    black = identity(g.black?.username, g.black?.rating);
+  const white = identity(g.white?.username, g.white?.rating, g.white?.flair),
+    black = identity(g.black?.username, g.black?.rating, g.black?.flair);
   return sign("cc-" + externalId, {
     verified: verifyGame(g.pgn, white, black, {
       provider: "chesscom",

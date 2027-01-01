@@ -66,13 +66,15 @@ export class Stockfish {
       multipv = 3,
       fast = false,
       matchDepth,
-      searchMove,
+      timeoutMs,
+      searchMoves,
     }: {
       depth?: number;
-      multipv?: 1 | 2 | 3;
+      multipv?: 1 | 2 | 3 | 5;
+      searchMoves?: readonly string[];
       fast?: boolean;
       matchDepth?: number;
-      searchMove?: string;
+      timeoutMs?: number;
     } = {},
   ): Promise<Analysis> {
     this.stop();
@@ -90,8 +92,9 @@ export class Stockfish {
             1,
             Math.min(allowedDepth(matchDepth), Math.floor(matchDepth)),
           );
-    const count = fast ? 1 : Math.max(1, Math.min(3, Math.floor(multipv) || 1));
-    const seconds = fast ? 4 : 180;
+    const count = fast ? 1 : Math.max(1, Math.min(5, Math.floor(multipv) || 1));
+    const seconds =
+      timeoutMs === undefined ? (fast ? 4 : 180) : timeoutMs / 1000;
     return new Promise((resolve, reject) => {
       const lines = new Map<number, Line>();
       let searching = false;
@@ -159,7 +162,9 @@ export class Stockfish {
               "go depth " +
                 target +
                 (fast ? " movetime 140" : "") +
-                (searchMove ? " searchmoves " + searchMove : ""),
+                (searchMoves?.length
+                  ? " searchmoves " + searchMoves.join(" ")
+                  : ""),
             );
           } else if (searching) {
             const match = data.match(

@@ -8,8 +8,8 @@ export type Analysis = {
   depth?: number;
   bestMoveUci?: string;
   terminal?: Evaluation;
+  offer?: Analysis["lines"][number];
   limit?: SearchLimit;
-  acceptances?: Analysis["lines"];
   lines: (Evaluation & { rank: number; san: string; pv?: readonly string[] })[];
 };
 export const labels = {
@@ -92,7 +92,7 @@ export function playedUci(m: ReviewMove) {
 function winChance(cp: number) {
   return 1 / (1 + Math.exp(-cp / 250));
 }
-function ordinaryRating(
+export function ordinaryRating(
   m: ReviewMove,
   before?: Analysis,
   after?: Analysis,
@@ -155,6 +155,53 @@ function ordinaryRating(
   return loss <= 20 ? "6" : "5";
 }
 
+export function soundMove(
+  m: ReviewMove,
+  before: Analysis,
+  after: Analysis,
+  rating?: Rating,
+) {
+  if (
+    !rating ||
+    !["4", "5", "6", "7", "8"].includes(rating) ||
+    before.mock ||
+    after.mock ||
+    after.terminal
+  )
+    return false;
+  const a = score(before),
+    b = score(after);
+  if (!a || !b) return false;
+  const side = m.before.split(" ")[1] === "w" ? 1 : -1;
+  if (b.mateIn !== undefined && b.mateIn * side < 0) return false;
+  return (
+    a.cp === undefined ||
+    b.cp === undefined ||
+    (a.cp - b.cp) * side < inaccuracyCp
+  );
+}
+
+export function rankedMove(m: ReviewMove, before: Analysis) {
+  const played = playedUci(m);
+  const side = m.before.split(" ")[1] === "w" ? 1 : -1;
+  const best = before.lines[0];
+  if (!best) return false;
+  if (before.bestMoveUci === played) return true;
+  return before.lines.some((l) => {
+    if (l.rank < 1 || l.rank > 5 || (l.rank === 1 && before.bestMoveUci))
+      return false;
+    if (l.pv?.[0] ? l.pv[0] !== played : l.san.split(" ")[0] !== m.san)
+      return false;
+    if (l.mateIn === undefined && l.cp === undefined) return false;
+    if (l.mateIn !== undefined && l.mateIn * side < 0) return false;
+    if (best.mateIn !== undefined && best.mateIn * side > 0)
+      return (
+        l.mateIn !== undefined && Math.abs(l.mateIn) <= Math.abs(best.mateIn)
+      );
+    return (value(best) - value(l)) * side < inaccuracyCp;
+  });
+}
+
 export function classifyMove(
   m: ReviewMove,
   before?: Analysis,
@@ -162,12 +209,14 @@ export function classifyMove(
   book = false,
 ): { rating: Rating | undefined; stunningReason?: StunningReason } {
   const rating = ordinaryRating(m, before, after, book);
-  if (!before || !after || !rating || !["7", "8", "4"].includes(rating))
+  if (
+    !before ||
+    !after ||
+    !soundMove(m, before, after, rating) ||
+    !rankedMove(m, before)
+  )
     return { rating };
-  const best = before.bestMoveUci
-    ? before.bestMoveUci === playedUci(m)
-    : before.lines[0]?.san.split(" ")[0] === m.san;
-  const reason = best && stunningReason(m, before, after);
+  const reason = stunningReason(m, before, after);
   return reason ? { rating: "9", stunningReason: reason } : { rating };
 }
 export function classify(

@@ -24,8 +24,14 @@ export function parseGame(
     pgn,
     moves,
     source,
-    white: source ? (source.white?.name ?? "White") : h.White || "White",
-    black: source ? (source.black?.name ?? "Black") : h.Black || "Black",
+    white: source
+      ? (source.white?.name ??
+        (!source.verified && h.White && h.White !== "?" ? h.White : "White"))
+      : h.White || "White",
+    black: source
+      ? (source.black?.name ??
+        (!source.verified && h.Black && h.Black !== "?" ? h.Black : "Black"))
+      : h.Black || "Black",
     whiteRating: source
       ? source.white?.rating
       : Number(h.WhiteElo) || undefined,

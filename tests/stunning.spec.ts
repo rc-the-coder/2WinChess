@@ -55,8 +55,8 @@ test("rule 1: legal acceptance and a net pawn gain, independent of score and bra
     cache.put(positionKey(m.after, 18), line(pv, side * 1200));
     for (const id of ["main", "variation:3"])
       expect(cache.record(m, id, 18, false)).toMatchObject({
-        rating: "9",
-        stunningReason: 1,
+        rating: "7",
+        stunningCandidate: 1,
         variationId: id,
       });
     expect(classify(m, before, line(pv + " Kh9", 0))).not.toBe("9");
@@ -77,7 +77,7 @@ test("rule 3: prove the draw instead of inferring a fortress from zero", () => {
     ["2b5", false],
   ] as const) {
     const m = new Chess(bishop + "/8/8/8/8/5k1p/R7/7K w - - 0 1").move("Rf2+");
-    const result = classifyMove(m, line(m.san, -1), line("Kxf2", 0));
+    const result = classifyMove(m, line(m.san, -300), line("Kxf2", 0));
     expect(result.stunningReason).toBe(draw ? 3 : undefined);
   }
 });
@@ -89,7 +89,7 @@ test("rule 4: promotion has to pay back the offer", () => {
   });
   expect(classify(m, line(m.san, 10), line("Kxf2 e8=R", 10))).not.toBe("9");
 });
-test("rule 5: best defence still loses to a forcing mate", () => {
+test("a routine check leading to forced mate is not a sacrifice", () => {
   const m = new Chess("4r2k/pp4pp/2p5/4N3/2Q5/1P6/P5PP/5RK1 w - - 0 1").move(
     "Nf7+",
   );
@@ -98,7 +98,7 @@ test("rule 5: best defence still loses to a forcing mate", () => {
       mock: false,
       lines: [{ rank: 1, san: "Kg8 Nh6+ Kh8 Qg8+ Rxg8", mateIn: 3 }],
     }),
-  ).toEqual({ rating: "9", stunningReason: 5 });
+  ).toEqual({ rating: "7" });
 });
 test("an unsupported hang, attack, or temporary gain never upgrades Best", () => {
   const m = new Chess("3nr3/6pk/5p2/3N4/8/8/6PP/3R2K1 w - - 0 1").move("Nxf6+");
@@ -121,15 +121,17 @@ test("rule 3: replay the full repetition beyond the five-ply preview", () => {
   after.lines[0].pv = pv;
   expect(classifyMove(m, line(m.san, -200), after).stunningReason).toBe(3);
 });
-test("declined offer uses a separately verified acceptance without altering the primary PV", () => {
+test("declined offer ignores the secondary acceptance", () => {
   const m = new Chess("3n4/6pk/5p2/3N4/8/8/6PP/3R2K1 w - - 0 1").move("Nxf6+");
   const after = line("Kh8", 10);
-  after.acceptances = line("gxf6 Rxd8", 110).lines;
-  expect(classifyMove(m, line(m.san, 10), after).stunningReason).toBe(1);
+  after.lines.push({ rank: 2, san: "gxf6 Rxd8", cp: 110 });
+  expect(
+    classifyMove(m, line(m.san, 10), after).stunningReason,
+  ).toBeUndefined();
   expect(after.lines[0].san).toBe("Kh8");
 });
 
-test("a restricted capture search upgrades the badge without replacing the displayed best defence", async ({
+test("a verified declined sacrifice earns Stunning without changing the main PV", async ({
   page,
 }) => {
   await page.route("**/engine/*.js", (r) =>
@@ -171,4 +173,49 @@ onmessage=({data})=>{
     "title",
     "Stunning",
   );
+});
+
+test("7. Bxe5 wins a defended rook in a routine trade", () => {
+  const board = new Chess("6k1/8/3p4/4r3/8/8/1B6/6K1 w - - 0 7");
+  const m = board.move("Bxe5");
+  board.move("dxe5");
+  expect(classify(m, line(m.san, 200), line("dxe5", 200))).not.toBe("9");
+});
+test("winning a net pawn by sacrificing a knight qualifies while still losing", () => {
+  const m = new Chess("3n4/6pk/5p2/3N4/8/q7/6PP/3R2K1 w - - 0 1").move("Nxf6+");
+  expect(classifyMove(m, line(m.san, -650), line("gxf6 Rxd8", -530))).toEqual({
+    rating: "9",
+    stunningReason: 1,
+  });
+});
+test("a slight disadvantage cannot produce a stalemate swindle", () => {
+  const m = new Chess(fen).move("Rg7+");
+  expect(classify(m, line(m.san, -20), line("Kxg7", 0))).not.toBe("9");
+});
+
+test("Re3+ loses no material and cannot earn a diamond even with M3", () => {
+  const board = new Chess("8/5pkp/p5p1/4r3/5r2/1K6/8/8 b - - 0 1");
+  const m = board.move("Re3+");
+  board.move("Kc2");
+  const after = { mock: false, lines: [{ rank: 1, san: "Kc2", mateIn: -3 }] };
+  expect(classify(m, line(m.san, -800), after)).toBe("7");
+});
+test("Bb5+ deflects the pawn and uncovers Qxd4 while preserving the advantage", () => {
+  const m = new Chess(
+    "rnb1k2r/1pp2p1p/p3p1p1/8/3q1B2/3B4/PPP2PPP/R2QK2R w KQkq - 0 1",
+  ).move("Bb5+");
+  const after = line("axb5 Qxd4", 725);
+  after.lines[0].pv =
+    "a6b5 d1d4 h8g8 f4c7 b8c6 d4d2 e6e5 f2f3 c8e6 e1g1 f7f6 f1f2 e8f7 d2e1 g8c8 c7b6".split(
+      " ",
+    );
+  expect(classifyMove(m, line(m.san, 729), after)).toEqual({
+    rating: "9",
+    stunningReason: 1,
+  });
+  expect(classify(m, line(m.san, 729), line("axb5 Qxd4", 400))).not.toBe("9");
+});
+test("ignoring an existing attack qualifies when the best reply takes and loses a queen", () => {
+  const m = new Chess("3q2k1/8/8/8/1p6/2N5/3B4/3R2K1 w - - 0 1").move("Bh6");
+  expect(classify(m, line(m.san, 100), line("bxc3 Rxd8+", 100))).toBe("9");
 });

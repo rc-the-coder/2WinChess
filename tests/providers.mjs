@@ -57,6 +57,51 @@ globalThis.fetch = async (input, init) => {
   }
   if (url === "https://www.chess.com/callback/daily/game/456")
     return Response.json({ game: { pgn: "1. c4 e5 *" } });
+  if (/callback\/live\/game\/12[56789]$/.test(url)) {
+    const id = Number(url.split("/").pop());
+    return Response.json({
+      players:
+        id >= 128
+          ? {
+              top: {
+                color: "black",
+                username: "other",
+                rating: 826,
+                flair: {
+                  description: "Brilliant!!",
+                  images: {
+                    png: "https://images.chesscomfiles.com/chess-flair/chess/brilliant.png",
+                  },
+                },
+              },
+              bottom: {
+                color: "white",
+                username: "tester",
+                rating: 814,
+                flair: {
+                  description: "Bad",
+                  images: { png: "https://example.org/avatar.png" },
+                },
+              },
+            }
+          : undefined,
+      game: {
+        id,
+        type: "chess",
+        isFinished: id !== 127,
+        moveList: id === 126 ? "mC00" : "mC0K",
+        plyCount: 2,
+        pgnHeaders: {
+          White: "tester",
+          WhiteElo: id === 129 ? 2800 : 814,
+          BlackElo: 826,
+          Black: "other",
+          Date: "2025.01.12",
+          Result: "1-0",
+        },
+      },
+    });
+  }
   if (url.startsWith("https://www.chess.com/callback/"))
     return Response.json({
       game: {

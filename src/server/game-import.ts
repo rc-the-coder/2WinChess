@@ -1,4 +1,5 @@
-import { chessSource, lichessSource } from "./provenance";
+import { callbackPgn } from "./verify-game";
+import { chessFlair, chessSource, lichessSource } from "./provenance";
 import { Chess } from "chess.js";
 import { Problem } from "./session";
 import { linkKey, type External } from "../lib/chesscom-link";
@@ -94,13 +95,51 @@ export async function chessGame(
   const game = meta?.game ?? meta;
   const headers = game?.pgnHeaders ?? game?.headers;
   const end = Number(game?.endTime);
-  if (typeof game?.pgn === "string" && game.pgn.trim() && !headers?.White)
+  if (game?.id != null && String(game.id) !== id)
+    throw new Problem("Chess.com returned a different game. Check the link.");
+  if (game?.isFinished === false)
+    throw new Problem(
+      "This game is still in progress. Try again after it finishes.",
+    );
+  // The public callback reports players separately from the PGN. Never
+  // infer which player is White from the orientation of the game page.
+  const players = [meta?.players?.top, meta?.players?.bottom];
+  function player(color: string) {
+    const p = players.find((p) => p?.color === color && !p.isContentHidden);
+    if (!p || typeof p.username !== "string") return;
+    return {
+      username: p.username,
+      rating: p.rating,
+      flair: chessFlair({
+        image: p.flair?.images?.png,
+        description: p.flair?.description,
+      }),
+    };
+  }
+  const identified = game?.isFinished === true && String(game.id) === id;
+  function fallback(error: Problem): External {
+    if (game?.type && game.type !== "chess") throw error;
+    const pgn =
+      typeof game?.pgn === "string" && game.pgn.trim()
+        ? game.pgn
+        : game?.isFinished === true && String(game.id) === id
+          ? callbackPgn(game.moveList, game.plyCount, headers)
+          : undefined;
+    if (!pgn) throw error;
+    const callback =
+      identified && game.moveList && game.plyCount
+        ? { id, moveList: game.moveList, plyCount: game.plyCount }
+        : undefined;
     return {
       url: "https://www.chess.com/game/" + kind + "/" + id,
-      pgn: game.pgn,
+      pgn,
+      callback,
+      white: identified ? player("white") : undefined,
+      black: identified ? player("black") : undefined,
       rules: "chess",
       end_time: end || 0,
     };
+  }
   const time = new Date(end < 1e12 ? end * 1000 : end);
   const when =
     end > 0 && Number.isFinite(time.getTime())
@@ -112,23 +151,48 @@ export async function chessGame(
     !/^[a-z0-9_-]{2,50}$/.test(user) ||
     !/^(19|20)\d\d\/(0[1-9]|1[0-2])$/.test(month)
   )
-    throw new Problem(
-      "Game metadata unavailable. Sync the player's month or paste the PGN.",
+    return fallback(
+      new Problem(
+        "Game metadata unavailable. Sync the player's month or paste the PGN.",
+      ),
     );
-  const archive = await publicJson(
-    "https://api.chess.com/pub/player/" + user + "/games/" + month,
-    signal,
-  );
+  let archive;
+  try {
+    archive = await publicJson(
+      "https://api.chess.com/pub/player/" + user + "/games/" + month,
+      signal,
+    );
+  } catch (error) {
+    if (error instanceof Problem && [404, 429, 502, 504].includes(error.status))
+      return fallback(error);
+    throw error;
+  }
   const result = archive?.games?.find(
     (g: External) => g.rules === "chess" && linkKey(g.url) === key,
   );
   if (!result?.pgn)
-    throw new Problem(
-      "No matching public game. Check that the game has finished or paste the PGN.",
-      404,
+    return fallback(
+      new Problem(
+        "Chess.com hasn't published a playable PGN yet. Retry later or paste the PGN.",
+        404,
+      ),
     );
+  function withFlair(side: "white" | "black") {
+    const archived = result[side],
+      live = player(side);
+    if (
+      !identified ||
+      !archived ||
+      !live?.flair ||
+      archived.username.toLowerCase() !== live.username.toLowerCase()
+    )
+      return archived;
+    return { ...archived, flair: live.flair };
+  }
   return {
     ...result,
+    white: withFlair("white"),
+    black: withFlair("black"),
     callback: {
       id: game.id,
       moveList: game.moveList,

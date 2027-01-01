@@ -1,9 +1,13 @@
+import { offerCaptures } from "./stunning";
+import { verificationDepth, type Verification } from "./verify-stunning";
 import type { Evaluation } from "./stockfish";
 import { Chess } from "chess.js";
 import { get, set } from "idb-keyval";
 import { allowedDepth } from "./engine-tier";
 import {
   classifyMove,
+  soundMove,
+  ordinaryRating,
   playedUci,
   score,
   type Rating,
@@ -30,6 +34,8 @@ export type MoveRecord = Readonly<{
   evalBefore: Readonly<Evaluation>;
   evalAfter: Readonly<Evaluation>;
   rating: Rating;
+  stunningCandidate?: import("./stunning").StunningReason;
+  probeOffer?: boolean;
   stunningReason?: import("./stunning").StunningReason;
   countsForAccuracy: boolean;
 }>;
@@ -47,6 +53,37 @@ type Entry = {
   ratings: Map<string, { child: Analysis; record: MoveRecord }>;
 };
 export class AnalysisCache {
+  private proofs = new Map<string, { entry: Entry; after: Analysis }>();
+  private proofKey(m: ReviewMove) {
+    return positionKey(m.before, verificationDepth) + "|" + playedUci(m);
+  }
+  verification(m: ReviewMove) {
+    const hit = this.proofs.get(this.proofKey(m));
+    return hit && { before: hit.entry.analysis, after: hit.after };
+  }
+  commitVerification(m: ReviewMove, proof: Verification) {
+    this.storeProof(this.proofKey(m), proof);
+  }
+  private storeProof(key: string, { before, after }: Verification) {
+    if (
+      [before, after].some(
+        (a) =>
+          a.mock ||
+          a.limit ||
+          a.depth !== verificationDepth ||
+          !a.bestMoveUci ||
+          a.lines[0]?.pv?.[0] !== a.bestMoveUci,
+      )
+    )
+      return;
+    this.proofs.delete(key);
+    this.proofs.set(key, {
+      entry: { analysis: before, ratings: new Map() },
+      after,
+    });
+    if (this.proofs.size > this.capacity)
+      this.proofs.delete(this.proofs.keys().next().value!);
+  }
   private entries = new Map<string, Entry>();
   constructor(private capacity = 1024) {}
   get(key: string) {
@@ -76,13 +113,15 @@ export class AnalysisCache {
     target: number,
     book: boolean,
   ): MoveRecord | undefined {
-    const entry = this.entries.get(positionKey(move.before, target));
+    const proof = this.proofs.get(this.proofKey(move));
+    const entry =
+      proof?.entry ?? this.entries.get(positionKey(move.before, target));
     const before = entry?.analysis,
       a = score(before);
     if (!entry || !before || !a || !before.bestMoveUci || !before.lines[0]?.san)
       return;
     const ratingDepth = reached(before, target);
-    const child = this.matched(move.after, target, ratingDepth),
+    const child = proof?.after ?? this.matched(move.after, target, ratingDepth),
       b = score(child);
     if (
       !child ||
@@ -99,9 +138,19 @@ export class AnalysisCache {
     ]);
     const hit = entry.ratings.get(tag);
     if (hit?.child === child) return hit.record;
-    const { rating, stunningReason } = classifyMove(move, before, child, book);
+    const verdict = classifyMove(move, before, child, book);
+    const candidate = !proof && verdict.stunningReason;
+    const rating = candidate
+      ? ordinaryRating(move, before, child, book)
+      : verdict.rating;
     if (!rating) return;
+    const probeOffer =
+      !proof &&
+      !candidate &&
+      soundMove(move, before, child, rating) &&
+      offerCaptures(move).length > 0;
     const record = Object.freeze({
+      ...(probeOffer ? { probeOffer: true } : {}),
       fen: positionKey(move.before, ratingDepth).split("|")[0],
       variationId,
       ratingDepth,
@@ -110,7 +159,11 @@ export class AnalysisCache {
       evalBefore: snapshot(a),
       evalAfter: snapshot(b),
       rating,
-      ...(stunningReason ? { stunningReason } : {}),
+      ...(candidate
+        ? { stunningCandidate: candidate }
+        : verdict.stunningReason
+          ? { stunningReason: verdict.stunningReason }
+          : {}),
       countsForAccuracy: rating !== "forced",
     });
     entry.ratings.set(tag, { child, record });
@@ -120,6 +173,10 @@ export class AnalysisCache {
   }
   // Ratings are derived again after reload. Never persist mock evaluations.
   async load(owner: string) {
+    const proofs = await get<[string, Verification][]>(
+      "sf19-proof-v4:" + owner,
+    ).catch(() => undefined);
+    for (const [key, proof] of proofs ?? []) this.storeProof(key, proof);
     const rows = await get<[string, Analysis][]>("sf19-v4:" + owner).catch(
       () => undefined,
     );
@@ -142,6 +199,13 @@ export class AnalysisCache {
     const rows = [...this.entries]
       .filter(([, e]) => !e.analysis.mock)
       .map(([k, e]) => [k, e.analysis]);
+    void set(
+      "sf19-proof-v4:" + owner,
+      [...this.proofs].map(([key, { entry, after }]) => [
+        key,
+        { before: entry.analysis, after },
+      ]),
+    ).catch(() => {});
     void set("sf19-v4:" + owner, rows).catch(() => {});
   }
 }

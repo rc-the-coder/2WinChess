@@ -35,8 +35,13 @@ export function merge(lib: Library, patch: Patch): Library {
   const add = <T extends { id: string }>(a: T[], b: T[] = []) => [
     ...new Map([...b, ...a].map((v) => [v.id, v])).values(),
   ];
+  const incoming = new Map(patch.games?.map((g) => [g.id, g]));
   return {
-    games: add(lib.games, patch.games),
+    // A reimport can supply a new signed source for an existing game.
+    games: [
+      ...incoming.values(),
+      ...lib.games.filter((g) => !incoming.has(g.id)),
+    ],
     misses: add(lib.misses, patch.misses),
     solved: [...new Set([...lib.solved, ...(patch.solved ?? [])])],
   };
