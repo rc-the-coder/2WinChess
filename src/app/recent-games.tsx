@@ -1,3 +1,4 @@
+import { PlayerName } from "./player-name";
 import { useState, useRef } from "react";
 import { resolveGameInput } from "../lib/chesscom";
 import { message, type Profile } from "../lib/account";
@@ -72,7 +73,8 @@ export function RecentGames({
                 })
               }
             >
-              {g.white} vs {g.black} &middot; {g.result} &middot;{" "}
+              <PlayerName game={g} side="white" /> vs{" "}
+              <PlayerName game={g} side="black" /> &middot; {g.result} &middot;{" "}
               {g.moves.length} plies
             </button>
           ))}

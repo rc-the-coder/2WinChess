@@ -67,6 +67,7 @@ globalThis.fetch = async (input, init) => {
                 color: "black",
                 username: "other",
                 rating: 826,
+                countryName: "United States",
                 flair: {
                   description: "Brilliant!!",
                   images: {
@@ -78,6 +79,7 @@ globalThis.fetch = async (input, init) => {
                 color: "white",
                 username: "tester",
                 rating: 814,
+                countryName: "Canada",
                 flair: {
                   description: "Bad",
                   images: { png: "https://example.org/avatar.png" },

@@ -1,5 +1,10 @@
 import { callbackPgn } from "./verify-game";
-import { chessFlair, chessSource, lichessSource } from "./provenance";
+import {
+  countryCode,
+  chessFlair,
+  chessSource,
+  lichessSource,
+} from "./provenance";
 import { Chess } from "chess.js";
 import { Problem } from "./session";
 import { linkKey, type External } from "../lib/chesscom-link";
@@ -110,6 +115,7 @@ export async function chessGame(
     return {
       username: p.username,
       rating: p.rating,
+      country: countryCode(p.countryName),
       flair: chessFlair({
         image: p.flair?.images?.png,
         description: p.flair?.description,
@@ -177,22 +183,22 @@ export async function chessGame(
         404,
       ),
     );
-  function withFlair(side: "white" | "black") {
+  function withPlayerDetails(side: "white" | "black") {
     const archived = result[side],
       live = player(side);
     if (
       !identified ||
       !archived ||
-      !live?.flair ||
+      !live ||
       archived.username.toLowerCase() !== live.username.toLowerCase()
     )
       return archived;
-    return { ...archived, flair: live.flair };
+    return { ...archived, flair: live.flair, country: live.country };
   }
   return {
     ...result,
-    white: withFlair("white"),
-    black: withFlair("black"),
+    white: withPlayerDetails("white"),
+    black: withPlayerDetails("black"),
     callback: {
       id: game.id,
       moveList: game.moveList,

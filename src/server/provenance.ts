@@ -1,3 +1,5 @@
+import { credentials } from "./account-config";
+import flags from "flag-icons/country.json";
 import { verifyGame } from "./verify-game";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -6,9 +8,8 @@ import { linkKey, type External } from "../lib/chesscom-link";
 import type { Source } from "../types/chess";
 const key =
   process.env.GAME_SOURCE_SECRET ||
-  process.env.SUPABASE_SECRET_KEY ||
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.DATABASE_URL ||
+  credentials.SUPABASE_SECRET_KEY ||
+  credentials.DATABASE_URL ||
   secret();
 const flairSchema = z.object({
   image: z
@@ -22,10 +23,28 @@ const flairSchema = z.object({
 export function chessFlair(value: unknown) {
   return flairSchema.safeParse(value).data;
 }
+const regions = new Intl.DisplayNames("en", { type: "region" });
+const countries = new Map<string, string>();
+for (const { name, code } of flags) {
+  countries.set(name.toLowerCase(), code);
+  if (/^[a-z]{2}$/.test(code)) {
+    const display = regions.of(code.toUpperCase());
+    if (display) countries.set(display.toLowerCase(), code);
+  }
+}
+export function countryCode(name: unknown) {
+  return typeof name === "string"
+    ? countries.get(name.trim().toLowerCase())
+    : undefined;
+}
 const player = z.object({
   name: z.string().regex(/^[A-Za-z0-9_-]{1,50}$/),
   rating: z.number().int().positive().optional(),
   flair: flairSchema.optional(),
+  country: z
+    .string()
+    .regex(/^[a-z]{2}(?:-[a-z]{2,3})?$/)
+    .optional(),
 });
 const schema = z.object({
   verified: z.boolean(),
@@ -59,14 +78,30 @@ export function validated(id: string, pgn: string, input: unknown) {
   )
     return expected;
 }
-function identity(name?: string, rating?: number, flair?: unknown) {
-  return player.safeParse({ name, rating, flair: chessFlair(flair) }).data;
+function identity(
+  name?: string,
+  rating?: number,
+  flair?: unknown,
+  country?: string,
+) {
+  return player.safeParse({ name, rating, flair: chessFlair(flair), country })
+    .data;
 }
 export function chessSource(g: External) {
   const externalId = linkKey(g.url);
   if (!externalId || !g.pgn) return;
-  const white = identity(g.white?.username, g.white?.rating, g.white?.flair),
-    black = identity(g.black?.username, g.black?.rating, g.black?.flair);
+  const white = identity(
+      g.white?.username,
+      g.white?.rating,
+      g.white?.flair,
+      g.white?.country,
+    ),
+    black = identity(
+      g.black?.username,
+      g.black?.rating,
+      g.black?.flair,
+      g.black?.country,
+    );
   return sign("cc-" + externalId, {
     verified: verifyGame(g.pgn, white, black, {
       provider: "chesscom",

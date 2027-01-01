@@ -257,7 +257,10 @@ export function Review({
       <article>
         <div className="gameChoice">
           {game.source?.verified &&
-            (game.source.white?.flair || game.source.black?.flair) && (
+            (game.source.white?.country ||
+              game.source.black?.country ||
+              game.source.white?.flair ||
+              game.source.black?.flair) && (
               <span aria-hidden="true">
                 <PlayerName game={game} side="white" /> vs{" "}
                 <PlayerName game={game} side="black" /> &middot; {game.result}
@@ -468,7 +471,7 @@ function PositionAnalysis({
           <span className="pending">Analyzing…</span>
         ) : null
       ) : analysis.lines.length ? (
-        analysis.lines.slice(0,3).map((l) => (
+        analysis.lines.slice(0, 3).map((l) => (
           <p key={l.rank}>
             <strong>
               {analysis.mock ? "Legal move" : formatEval(l.cp, l.mateIn)}

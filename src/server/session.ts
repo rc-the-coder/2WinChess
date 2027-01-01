@@ -1,3 +1,4 @@
+import { credentials, accountStatus } from "./account-config";
 import { databaseUrl } from "./database-url";
 import { readFileSync } from "node:fs";
 import { profileSettings } from "../lib/preferences";
@@ -10,10 +11,10 @@ import type { Identity } from "../lib/account";
 
 let client: ReturnType<typeof postgres> | undefined;
 export function db() {
-  if (!process.env.DATABASE_URL)
+  if (!credentials.DATABASE_URL)
     throw new Problem("Account storage is not configured.", 503);
   if (client) return client;
-  const url = databaseUrl(process.env.DATABASE_URL),
+  const url = databaseUrl(credentials.DATABASE_URL),
     host = new URL(url).hostname;
   return (client = postgres(url, {
     max: process.env.DATABASE_POOL_SIZE === "1" ? 1 : 3,
@@ -79,15 +80,9 @@ export function checkOrigin(req: Request) {
   )
     throw new Problem("Invalid request.", 403);
 }
-export const authUrl =
-  process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-export const authKey =
-  process.env.SUPABASE_PUBLISHABLE_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-export const configured = !!(process.env.DATABASE_URL && authUrl && authKey);
-export const resend = !!(process.env.RESEND_API_KEY && process.env.RESEND_FROM);
+export const authUrl = credentials.SUPABASE_URL;
+export const authKey = credentials.SUPABASE_PUBLISHABLE_KEY;
+export const { configured, resend } = accountStatus;
 export const hash = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 export const secret = () => randomBytes(32).toString("hex");
@@ -112,12 +107,11 @@ export async function required() {
 }
 export async function identity(): Promise<Identity> {
   const p = await current();
-  if (!p) return { configured, resend };
+  if (!p) return accountStatus;
   const tracked =
     await db()`select 'chesscom' as platform,username_lower as "usernameLower",is_primary as "isPrimary" from twin.tracked_chesscom_accounts where user_id=${p.user_id} union all select 'lichess',username_lower,is_primary from twin.tracked_lichess_accounts where user_id=${p.user_id} order by 1,3 desc,2`;
   return {
-    configured,
-    resend,
+    ...accountStatus,
     profile: {
       userId: p.user_id,
       email: p.email,

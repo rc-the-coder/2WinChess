@@ -7,13 +7,38 @@ export function PlayerName({
   side: "white" | "black";
 }) {
   const source = game.source;
-  const flair =
+  const player =
     source?.verified && source.provider === "chesscom"
-      ? source[side]?.flair
+      ? source[side]
       : undefined;
+  const { flair, country } = player ?? {};
+  const label = country
+    ? country.startsWith("gb-")
+      ? ({
+          eng: "England",
+          wls: "Wales",
+          sct: "Scotland",
+          nir: "Northern Ireland",
+        }[country.slice(3)] ?? country)
+      : country.length === 2
+        ? new Intl.DisplayNames("en", { type: "region" }).of(
+            country.toUpperCase(),
+          )
+        : country
+    : undefined;
   return (
     <>
       {game[side]}
+      {country && (
+        <img
+          className="playerFlag"
+          width={20}
+          height={15}
+          alt={label}
+          title={label}
+          src={"/flags/" + country + ".svg"}
+        />
+      )}
       {flair && (
         <img
           className="playerFlair"

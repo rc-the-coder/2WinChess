@@ -1,3 +1,4 @@
+import { PlayerName } from "./player-name";
 import { useMemo, useState, useEffect } from "react";
 import { request, message } from "../lib/account";
 import Link from "next/link";
@@ -617,7 +618,8 @@ export function Lessons({
                 key={g.id}
                 href={reviewUrl(g.id, demo)}
               >
-                {g.white} vs {g.black} · {g.result}
+                <PlayerName game={g} side="white" /> vs{" "}
+                <PlayerName game={g} side="black" /> · {g.result}
                 <ArrowUpRight size={15} />
               </Link>
             ))}

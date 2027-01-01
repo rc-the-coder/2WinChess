@@ -19,11 +19,13 @@ export type External = {
   white?: {
     username: string;
     rating: number;
+    country?: string;
     flair?: import("../types/chess").Flair;
   };
   black?: {
     username: string;
     rating: number;
+    country?: string;
     flair?: import("../types/chess").Flair;
   };
   url: string;

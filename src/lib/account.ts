@@ -11,6 +11,9 @@ export type Profile = {
 };
 export type Identity = {
   configured: boolean;
+  signupEnabled?: boolean;
+  missing?: string[];
+  testSender?: boolean;
   resend: boolean;
   profile?: Profile;
 };

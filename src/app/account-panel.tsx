@@ -298,8 +298,8 @@ export function AccountPanel({
               </>
             ) : !state.configured ? (
               <p>
-                Playing as a guest. Set the Supabase environment variables to
-                enable accounts.
+                Guest play is available. Sign-in is unavailable on this
+                deployment.
               </p>
             ) : (
               <form
@@ -335,6 +335,7 @@ export function AccountPanel({
                   {signup ? "Sign up" : "Sign in"}
                 </button>
                 <button
+                  disabled={state.signupEnabled === false}
                   type="button"
                   onClick={() => {
                     register(!signup);
@@ -346,6 +347,18 @@ export function AccountPanel({
               </form>
             )}
           </fieldset>
+        )}
+        {!custom && state.missing?.length ? (
+          <p>
+            {state.configured ? "Some account features are unavailable. " : ""}
+            Missing server settings: {state.missing.join(", ")}.
+          </p>
+        ) : null}
+        {!custom && state.testSender && (
+          <p>
+            Resend is using a test sender. Only the Resend account owner can
+            receive verification codes.
+          </p>
         )}
         <p role="status">{busy ? "Working…" : notice}</p>
       </dialog>

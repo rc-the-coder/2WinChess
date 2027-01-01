@@ -24,10 +24,17 @@ const socket = new PGLiteSocketServer({
   maxConnections: 5,
 });
 await socket.start();
-let otp;
+let otp,
+  adminRequests = 0,
+  rejectCreation = true;
 const provider = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
+  if (req.url.startsWith("/auth/v1/admin/")) {
+    adminRequests++;
+    assert.equal(req.method, "POST");
+    assert.equal(req.headers.apikey, "test-admin");
+  }
   const data = JSON.parse(body);
   res.setHeader("Content-Type", "application/json");
   if (req.url === "/mail") {
@@ -44,6 +51,11 @@ const provider = createServer(async (req, res) => {
     throw Error("Default Supabase confirmation triggered");
   if (req.url === "/auth/v1/admin/users") {
     assert.equal(data.email_confirm, true);
+    if (rejectCreation) {
+      res.statusCode = 401;
+      res.end(JSON.stringify({ message: "Invalid API key" }));
+      return;
+    }
     res.end(JSON.stringify({ id: ids[0], email }));
     return;
   }
@@ -116,6 +128,8 @@ try {
     return j;
   };
 
+  assert.deepEqual((await api(null)).missing, []);
+  assert.equal((await api(null)).signupEnabled, true);
   const importGame = (link, status = 200) =>
     api("import", { url: link }, "import", status);
   for (const link of [
@@ -150,10 +164,15 @@ try {
   assert.equal(fresh.source.verified, false);
   const recent = await importGame("https://www.chess.com/game/128");
   assert.equal(recent.source.verified, true);
-  assert.deepEqual(recent.source.white, { name: "tester", rating: 814 });
+  assert.deepEqual(recent.source.white, {
+    name: "tester",
+    rating: 814,
+    country: "ca",
+  });
   assert.deepEqual(recent.source.black, {
     name: "other",
     rating: 826,
+    country: "us",
     flair: {
       description: "Brilliant!!",
       image: "https://images.chesscomfiles.com/chess-flair/chess/brilliant.png",
@@ -235,6 +254,23 @@ try {
   );
   await guestPage.close();
   const creds = { email: "0@example.com", password: "example-password" };
+  assert.ok((await api("signup", creds)).challenge);
+  assert.equal(adminRequests, 0);
+  assert.match(otp, /^\d{6}$/);
+  assert.match(
+    (
+      await api(
+        "verify",
+        { code: otp, password: creds.password },
+        "account",
+        503,
+      )
+    ).error,
+    /SUPABASE_SECRET_KEY/,
+  );
+  assert.equal(adminRequests, 1);
+  await api(null, {}, "library", 401);
+  rejectCreation = false;
   assert.ok((await api("signup", creds)).challenge);
   const pending = (
     await db.query("select * from twin.challenges where purpose='signup'")

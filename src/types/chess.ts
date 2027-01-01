@@ -17,7 +17,12 @@ export type ReviewMove = {
     | "miss";
 };
 export type Flair = { image: string; description: string };
-export type Player = { name: string; rating?: number; flair?: Flair };
+export type Player = {
+  name: string;
+  country?: string;
+  rating?: number;
+  flair?: Flair;
+};
 export type Source = {
   verified: boolean;
   provider: "chesscom" | "lichess";

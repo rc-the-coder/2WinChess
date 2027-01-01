@@ -575,3 +575,10 @@ main:has(.review) .heading {
 .gameChoice option {
   -webkit-text-fill-color: currentColor;
 }
+
+.playerFlag {
+  margin-inline-start: 5px;
+  vertical-align: middle;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #ffffff24;
+}
