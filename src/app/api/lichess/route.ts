@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const text = await download(
       "https://lichess.org/api/games/user/" +
         name +
-        "?max=20&finished=true&ongoing=false&moves=true&pgnInJson=true&clocks=false&evals=false",
+        "?max=20&finished=true&ongoing=false&moves=true&pgnInJson=true&clocks=true&evals=false",
       AbortSignal.timeout(15000),
       "application/x-ndjson",
     );

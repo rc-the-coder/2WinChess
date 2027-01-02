@@ -1,10 +1,15 @@
+import { MoveList } from "./move-list";
+import { ClockCard, useTiming } from "./clock-card";
+import { clockText, clocksAtPly, parseClocks } from "../lib/clock-report";
+import { reviewMiss, markReview } from "../lib/daily-misses";
 import { PlayerName } from "./player-name";
-import { Report } from "./report";
+import { Report, type RatingFilter } from "./report";
 import { useBestMoves } from "./best-moves";
-import { useEffect, useMemo, useState, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useEffect, useMemo, useState, useRef } from "react";
 import { DEFAULT_POSITION } from "chess.js";
 import Link from "next/link";
 import {
+  Crown,
   RotateCw,
   ChevronLeft,
   ChevronRight,
@@ -19,10 +24,8 @@ import {
   playedUci,
   retryRating,
   ratingName,
-  labels,
   type Analysis,
 } from "../lib/ratings";
-import { formatPvSan } from "../lib/review";
 
 import { Board } from "./board";
 import type { Move } from "chess.js";
@@ -32,21 +35,27 @@ import { defaults, reviewArrows } from "../lib/arrows";
 import { useSettings } from "../components/Preferences";
 import { cueFor, sound } from "../lib/cues";
 export function Review({
+  showClocks,
   demo,
   owner,
   addMiss,
+  locked,
+  activeMisses,
   game,
   games,
   choose,
 }: {
+  showClocks: boolean;
   demo: boolean;
   owner: string;
-  addMiss: (p: MissPuzzle) => void;
+  addMiss: (p: MissPuzzle[]) => void;
+  locked: boolean;
+  activeMisses: MissPuzzle[];
   game: GameRecord;
   games: GameRecord[];
   choose: (id: string) => void;
 }) {
-  const [report, showReport] = useState(false);
+  const [tab, setTab] = useState<"analysis" | "report" | "clocks">("analysis");
   const [flipped, flip] = useState(false);
   const [depth, setDepth] = useState<DepthMode>("auto");
   const [modes, change] = useState(defaults);
@@ -56,6 +65,10 @@ export function Review({
   >([]);
   const [line, selectLine] = useState(0);
   const branch = branches[line - 1];
+  const [hit, markHit] = useState<number>();
+
+  const [activeRatingFilter, setFilter] = useState<RatingFilter>();
+  const timing = useTiming(game, (tab === "clocks" || showClocks) && !branch);
   const moves = branch?.moves ?? game.moves;
   const fens = useMemo(
     () => [
@@ -75,6 +88,19 @@ export function Review({
   const strip = useRef<HTMLDivElement>(null);
   const last = fens.length - 1;
   const index = Math.max(0, Math.min(ply, last));
+  const annotations = useMemo(
+    () =>
+      showClocks && !game.source && game.pgn.includes("[%clk")
+        ? parseClocks(game, game.pgn)
+        : undefined,
+    [showClocks, game],
+  );
+  const clockData = timing ?? annotations;
+  const clocks = clocksAtPly(
+    game,
+    !branch && typeof clockData === "object" ? clockData : undefined,
+    index,
+  );
   const fen = fens[index];
   const current = index > 0 ? moves[index - 1] : undefined;
   const lastMove = useMemo(() => {
@@ -96,20 +122,6 @@ export function Review({
     target,
     pending,
   } = useAnalysis(owner, game.id + ":" + line, moves, fens, index, depth);
-  useLayoutEffect(() => {
-    const el = strip.current;
-    if (!el) return;
-    const follow = () => {
-      const active = el.querySelector<HTMLElement>('[aria-current="step"]');
-      el.scrollTop = active
-        ? active.offsetTop - (el.clientHeight - active.offsetHeight) / 2
-        : 0;
-    };
-    follow();
-    const observer = new ResizeObserver(follow);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [index, line]);
   const pv = useBestMoves(
     analysisRequestId,
     current,
@@ -121,7 +133,20 @@ export function Review({
     () => reviewArrows(fen, modes, best, analysis),
     [fen, modes, best, analysis],
   );
-  function navigate(next: number) {
+  function navigate(next: number, fromReport = false, filter?: RatingFilter) {
+    setFilter(
+      filter ??
+        (!fromReport && ratings[next - 1] === activeRatingFilter?.rating
+          ? activeRatingFilter
+          : undefined),
+    );
+    markHit(fromReport && !filter ? next : undefined);
+    if (fromReport)
+      requestAnimationFrame(() =>
+        strip.current
+          ?.querySelector('[aria-current="step"]')
+          ?.scrollIntoView({ block: "nearest" }),
+      );
     pv.close();
     if (next === index) {
       repeat((n) => n + 1);
@@ -143,23 +168,40 @@ export function Review({
 
   useEffect(() => {
     if (demo || branch || !owner) return;
-    ratings.forEach((r, i) => {
-      if (!r || !retryRating(r) || moves[i].classification === "miss") return;
-      const record = records[i];
-      const solution =
-        record && formatPvSan(moves[i].before, [record.bestMoveUci]);
-      if (!solution || solution === moves[i].san) return;
-      addMiss({
-        id: game.id + ":" + (i + 1),
-        gameId: game.id,
-        ply: i + 1,
-        title: labels[r] + " · " + game.white + " vs " + game.black,
-        fen: moves[i].before,
-        solution,
-        hint: "Look for a stronger alternative to " + moves[i].san + ".",
-      });
-    });
-  }, [records, ratings, moves, branch, owner, game, addMiss, demo]);
+    if (locked) return;
+    const batch = records.flatMap((r, i) => reviewMiss(game, i, r) ?? []);
+    if (batch.length) addMiss(batch);
+  }, [records, branch, owner, game, addMiss, demo, locked]);
+  useEffect(() => {
+    if (!demo && owner) markReview(owner, game.id);
+  }, [owner, game.id, demo]);
+
+  const stepKey = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      e.defaultPrevented ||
+      e.altKey ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.isComposing ||
+      !["ArrowLeft", "ArrowRight"].includes(e.key)
+    )
+      return;
+    const target = e.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.closest("input,textarea,select"))
+    )
+      return;
+    e.preventDefault();
+    const next = index + (e.key === "ArrowRight" ? 1 : -1);
+    if (next >= 0 && next <= last) navigate(next);
+  });
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => stepKey(event);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
   function play(san: string, move: Move) {
     if (move.before !== fen) return;
     if (moves[index]?.san !== san) {
@@ -182,6 +224,8 @@ export function Review({
         }
       }
     }
+    setFilter(undefined);
+    markHit(undefined);
     setPly(index + 1);
   }
   return (
@@ -238,21 +282,33 @@ export function Review({
           )}
         </div>
 
-        <div ref={strip} className="moves" role="group" aria-label="Game moves">
+        <MoveList strip={strip} index={index} line={line}>
           {moves.map((m, i) => (
             <button
               key={i}
               aria-current={index === i + 1 ? "step" : undefined}
-              className={index === i + 1 ? "dark" : ""}
+              className={[
+                index === i + 1 ? "dark" : "",
+                !branch &&
+                (activeRatingFilter
+                  ? ratings[i] === activeRatingFilter.rating
+                  : hit === i + 1 && index === i + 1)
+                  ? "reportHit"
+                  : "",
+              ]
+                .join(" ")
+                .trim()}
               onClick={() => navigate(i + 1)}
             >
-              {m.before.split(" ")[5]}
-              {m.before.includes(" w ") ? ". " : "... "}
-              {m.san}
+              <span className="notation">
+                {m.before.split(" ")[5]}
+                {m.before.includes(" w ") ? ". " : "... "}
+                {m.san}
+              </span>
               <RatingBadge rating={ratings[i]} />
             </button>
           ))}
-        </div>
+        </MoveList>
       </div>
       <article>
         <div className="gameChoice">
@@ -286,13 +342,28 @@ export function Review({
           </select>
         </div>
         <div className="panelTabs">
-          <button aria-pressed={!report} onClick={() => showReport(false)}>
+          <button
+            aria-pressed={tab === "analysis"}
+            onClick={() => setTab("analysis")}
+          >
             Analysis
           </button>
-          <button aria-pressed={report} onClick={() => showReport(true)}>
+          <button
+            aria-pressed={tab === "report"}
+            onClick={() => setTab("report")}
+          >
             Report
           </button>
-          {!report && (
+          <button
+            className="clockTab"
+            aria-label="Clocks"
+            aria-pressed={tab === "clocks"}
+            onClick={() => setTab("clocks")}
+            title="Premium feature - free during preview"
+          >
+            <Crown size={14} /> Clocks <span>Premium &middot; Free</span>
+          </button>
+          {tab === "analysis" && (
             <small className="sourceLabel">
               {branch
                 ? "Variation"
@@ -302,7 +373,30 @@ export function Review({
             </small>
           )}
         </div>
-        {report ? (
+        {showClocks && (
+          <div className="liveClocks">
+            {(["white", "black"] as const).map((side) => (
+              <div key={side}>
+                <span>
+                  <PlayerName game={game} side={side} />
+                </span>
+                <time
+                  aria-label={side + " clock"}
+                  title={
+                    clocks[side] == null ? "No clock data" : "Remaining time"
+                  }
+                >
+                  {clocks[side] == null ? (
+                    <span>&mdash;</span>
+                  ) : (
+                    clockText(clocks[side])
+                  )}
+                </time>
+              </div>
+            ))}
+          </div>
+        )}
+        {tab !== "analysis" ? (
           branch ? (
             <p>
               Variation analysis is separate.{" "}
@@ -310,8 +404,32 @@ export function Review({
                 View mainline report
               </button>
             </p>
+          ) : tab === "clocks" ? (
+            <div className="gameReport">
+              <ClockCard
+                clocks={showClocks ? clocks : undefined}
+                game={game}
+                timing={timing === "daily" ? undefined : timing}
+                records={records}
+                onJump={(next) => navigate(next, true)}
+              />
+            </div>
           ) : (
-            <Report game={game} records={records} ratings={ratings} />
+            <Report
+              activeRatingFilter={activeRatingFilter}
+              onFilter={(filter, next) => {
+                if (
+                  filter.rating === activeRatingFilter?.rating &&
+                  filter.side === activeRatingFilter.side
+                )
+                  setFilter(undefined);
+                else navigate(next, true, filter);
+              }}
+              clocks={showClocks ? clocks : undefined}
+              game={game}
+              records={records}
+              ratings={ratings}
+            />
           )
         ) : (
           <>
@@ -330,6 +448,8 @@ export function Review({
                   value={line}
                   onChange={(e) => {
                     const id = Number(e.target.value);
+                    markHit(undefined);
+                    setFilter(undefined);
                     selectLine(id);
                     setPly(
                       id
@@ -392,6 +512,14 @@ export function Review({
             )}
             <div className="row ratingReadout">
               <p>
+                {showClocks &&
+                  !branch &&
+                  typeof clockData === "object" &&
+                  clockData.seconds[index - 1] != null && (
+                    <small title="Clock after move">
+                      {clockText(clockData.seconds[index - 1]!)}{" "}
+                    </small>
+                  )}
                 {current?.san || "Start"}{" "}
                 {ratings[index - 1] && ratingName(ratings[index - 1]!)}{" "}
                 {!branch &&
@@ -399,10 +527,16 @@ export function Review({
                   (!demo || current?.classification === "miss") && (
                     <Link
                       href={
-                        "/miss-puzzles?game=" +
-                        (current?.classification === "miss"
-                          ? "miss1&demo=1"
-                          : game.id + ":" + index)
+                        !demo &&
+                        locked &&
+                        !activeMisses.some(
+                          (m) => m.id === game.id + ":" + index,
+                        )
+                          ? "/premium"
+                          : "/miss-puzzles?game=" +
+                            (current?.classification === "miss"
+                              ? "miss1&demo=1"
+                              : game.id + ":" + index)
                       }
                     >
                       Try again →

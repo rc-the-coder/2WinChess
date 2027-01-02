@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
+    "import:puzzles": "node --env-file-if-exists=.env.local scripts/import-puzzles.mjs",
     "predev": "node scripts/engine.mjs",
     "dev": "next dev",
     "validate:puzzles": "node --experimental-strip-types scripts/validate-puzzles.mjs",
@@ -10,6 +11,7 @@
     "build": "next build",
     "start": "next start",
     "test": "playwright test",
+    "test:import": "node tests/puzzle-import.mjs",
     "test:accounts": "node tests/accounts.mjs"
   },
   "keywords": [],
@@ -37,6 +39,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "fzstd": "^0.1.1",
     "prettier": "^3.10.3",
     "typescript": "^7.1.2"
   },

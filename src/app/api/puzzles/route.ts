@@ -1,3 +1,4 @@
+import { packPage, packItem } from "../../../server/puzzle-pack";
 import {
   checkOrigin,
   current,
@@ -7,10 +8,13 @@ import {
 } from "../../../server/session";
 import { puzzles } from "../../../lib/puzzles";
 import { starter } from "../../../lib/starter";
-async function access(id?: string) {
+async function access(q: URLSearchParams, id?: string) {
   const user = await current();
   const catalog = user ? puzzles : puzzles.filter((p) => starter.has(p.id));
-  const item = catalog.find((p) => p.id === id);
+  const item =
+    user && id?.startsWith("lichess:")
+      ? await packItem(id)
+      : catalog.find((p) => p.id === id);
   if (id !== undefined && !item)
     throw new Problem("Puzzle unavailable. Refresh your session.", 404);
   const items = catalog.map(({ id, title, rating, theme }) => ({
@@ -23,14 +27,16 @@ async function access(id?: string) {
     !user || user.preferences?.premium === true
       ? { remaining: null, opened: [], guest: !user }
       : await daily(user.user_id, item?.id);
+  const pack =
+    user && !id ? await packPage(user.user_id, q, usage.opened) : undefined;
   return Response.json(
-    { items, item, ...usage },
+    { ...(id ? { item } : (pack ?? { items })), ...usage },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    return await access();
+    return await access(new URL(req.url).searchParams);
   } catch (e) {
     return failure(e);
   }
@@ -40,7 +46,7 @@ export async function POST(req: Request) {
     checkOrigin(req);
     const { id } = await req.json();
     if (typeof id !== "string") throw new Problem("Choose a puzzle.");
-    return await access(id);
+    return await access(new URL(req.url).searchParams, id);
   } catch (e) {
     return failure(e);
   }

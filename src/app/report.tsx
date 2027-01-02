@@ -3,15 +3,16 @@ import { estimatedRating } from "../lib/game-rating";
 import { useState } from "react";
 import type { GameRecord } from "../types/chess";
 import { ratingName, labels, type Rating } from "../lib/ratings";
-import { whitePercent } from "../lib/stockfish";
+import { moveAccuracy, clockText } from "../lib/clock-report";
+
 import type { MoveRecord } from "../lib/analysis-cache";
 import { RatingBadge } from "../components/RatingBadge";
 const names = {
   ...labels,
   "9": ratingName("9"),
-  "8": "Great",
+  "8": "Critical",
   "4": "Book",
-  "1": "Blunder",
+  "1": "Awful",
 };
 const order: Rating[] = [
   "9",
@@ -56,32 +57,38 @@ function summary(values: number[], min: number, anchor?: number) {
     </>
   );
 }
+export type RatingFilter = { rating: Rating; side: "white" | "black" };
 export function Report({
+  activeRatingFilter,
+  onFilter,
   game,
   ratings,
   records,
+  clocks,
 }: {
   game: GameRecord;
+  clocks?: Partial<Record<"white" | "black", number>>;
+  activeRatingFilter?: RatingFilter;
+  onFilter: (filter: RatingFilter, first: number) => void;
+
   ratings: (Rating | undefined)[];
   records: (MoveRecord | undefined)[];
 }) {
   const verified = game.source?.verified === true;
   const players = (["white", "black"] as const).map((side, n) => {
-    const counts = new Map<Rating, number>(),
+    const counts = new Map<Rating, number[]>(),
       scores: number[][] = [[], [], [], []];
     game.moves.forEach((m, i) => {
       const [board, turn] = m.before.split(" ");
       if (turn !== (n ? "b" : "w")) return;
       const r = ratings[i];
-      if (r) counts.set(r, (counts.get(r) ?? 0) + 1);
+      if (r) {
+        if (!counts.has(r)) counts.set(r, []);
+        counts.get(r)!.push(i + 1);
+      }
       const record = records[i];
       if (!record?.countsForAccuracy || r === "forced") return;
-      const loss = Math.max(
-        0,
-        (whitePercent(record.evalBefore) - whitePercent(record.evalAfter)) *
-          (n ? -1 : 1),
-      );
-      const accuracy = 100 * Math.exp(-loss / 20);
+      const accuracy = moveAccuracy(record, !!n);
       const phase =
         board.replace(/[^a-z]/gi, "").length <= 10 ? 3 : i < 20 ? 1 : 2;
       scores[0].push(accuracy);
@@ -123,6 +130,15 @@ export function Report({
                   provider={verified ? game.source?.provider : undefined}
                 />
                 <PlayerName game={game} side={p.side} />
+                {clocks && (
+                  <time className="nameTime">
+                    {clocks[p.side] == null ? (
+                      <>&mdash;</>
+                    ) : (
+                      clockText(clocks[p.side]!)
+                    )}
+                  </time>
+                )}
                 <small>
                   {p.side} &middot; {p.rating ?? "Unrated"}
                 </small>
@@ -164,7 +180,41 @@ export function Report({
                 <RatingBadge rating={r} /> {names[r]}
               </th>
               {players.map((p) => (
-                <td key={p.side}>{p.counts.get(r) ?? 0}</td>
+                <td key={p.side}>
+                  {p.counts.has(r) ? (
+                    <button
+                      className="reportCount"
+                      data-tier={r}
+                      aria-pressed={
+                        activeRatingFilter?.rating === r &&
+                        activeRatingFilter.side === p.side
+                      }
+                      title={
+                        activeRatingFilter?.rating === r &&
+                        activeRatingFilter.side === p.side
+                          ? "Clear highlight"
+                          : "Jump to first " +
+                            p.side +
+                            " move and highlight all " +
+                            names[r] +
+                            " moves"
+                      }
+                      aria-label={
+                        "Jump to first " + p.side + " " + names[r] + " move"
+                      }
+                      onClick={() =>
+                        onFilter(
+                          { rating: r, side: p.side },
+                          p.counts.get(r)![0],
+                        )
+                      }
+                    >
+                      {p.counts.get(r)!.length}
+                    </button>
+                  ) : (
+                    <span className="emptyCount">0</span>
+                  )}
+                </td>
               ))}
             </tr>
           ))}

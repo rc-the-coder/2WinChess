@@ -54,6 +54,8 @@ const schema = z.object({
   contentHash: z.string(),
   white: player.optional(),
   black: player.optional(),
+  clocks: z.array(z.number().nonnegative()).max(4000).optional(),
+  correspondence: z.boolean().optional(),
 });
 function sign(id: string, source: Omit<Source, "signature">) {
   const fields = schema.parse(source);
@@ -87,6 +89,16 @@ function identity(
   return player.safeParse({ name, rating, flair: chessFlair(flair), country })
     .data;
 }
+function seconds(values: unknown, units: number) {
+  if (
+    !Array.isArray(values) ||
+    !values.length ||
+    values.length > 4000 ||
+    !values.every((v) => Number.isSafeInteger(v) && v >= 0)
+  )
+    return;
+  return values.map((v) => v / units);
+}
 export function chessSource(g: External) {
   const externalId = linkKey(g.url);
   if (!externalId || !g.pgn) return;
@@ -102,7 +114,13 @@ export function chessSource(g: External) {
       g.black?.flair,
       g.black?.country,
     );
+  const stamps = g.callback?.moveTimestamps;
+  const clocks =
+    typeof stamps === "string" && /^\d+(,\d+)*$/.test(stamps)
+      ? seconds(stamps.split(",").map(Number), 10)
+      : undefined;
   return sign("cc-" + externalId, {
+    clocks: clocks?.length === g.callback?.plyCount ? clocks : undefined,
     verified: verifyGame(g.pgn, white, black, {
       provider: "chesscom",
       externalId,
@@ -122,6 +140,8 @@ export function lichessSource(game: {
   id: string;
   pgn: string;
   moves?: string;
+  clocks?: number[];
+  speed?: string;
   players?: { white?: Side; black?: Side };
   source?: string;
 }) {
@@ -130,6 +150,8 @@ export function lichessSource(game: {
   const w = imported ? undefined : identity(white?.user?.name, white?.rating),
     b = imported ? undefined : identity(black?.user?.name, black?.rating);
   return sign("li-" + game.id, {
+    clocks: seconds(game.clocks, 100),
+    correspondence: game.speed === "correspondence" ? true : undefined,
     verified: verifyGame(game.pgn, w, b, {
       provider: "lichess",
       externalId: game.id,

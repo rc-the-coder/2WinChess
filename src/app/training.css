@@ -410,8 +410,12 @@ main:has(.split) .heading {
   }
 }
 
+.review .rating[data-rating="forced"],
+.review .reportCount[data-tier="forced"] {
+  --tier: #404550;
+}
 .review .rating[data-rating="forced"] {
-  background: #404550;
+  background: var(--tier);
   color: #e0e5ef;
 }
 .review .squareSurface > .rating {
@@ -434,8 +438,12 @@ main:has(.split) .heading {
   height: 68%;
 }
 
+.review .rating[data-rating="4"],
+.review .reportCount[data-tier="4"] {
+  --tier: #685344;
+}
 .review .rating[data-rating="4"] {
-  background: #685344;
+  background: var(--tier);
   color: white;
 }
 .review .squareSurface:has(.winnerCrown) > .rating {
@@ -680,10 +688,297 @@ main:has(.split) .heading {
   color: #facc15;
 }
 @media (min-width: 741px) {
-  .review article:has(.gameReport) {
-    max-height: max(360px, calc(100dvh - 166px));
+  .review > article {
+    height: max(360px, calc(100dvh - 166px));
     overflow-y: auto;
     scrollbar-gutter: stable;
     scrollbar-color: #545862 transparent;
   }
+}
+
+.review .stage .moves button.dark.reportHit,
+.review .stage .moves button.dark.reportHit:hover {
+  background: #352c11;
+  color: #facc15;
+  box-shadow: inset 0 0 0 1px #eab308;
+}
+.reportHit .notation {
+  color: #facc15;
+  font-weight: 700;
+}
+.gameReport .clockSides button {
+  margin: 0;
+  padding: 4px 8px;
+  border: none;
+  background: #facc1510;
+  color: #facc15;
+  border-radius: 7px;
+  min-width: 40px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.gameReport .clockSides button:hover {
+  background: #facc1524;
+  text-decoration: underline;
+}
+.clockCard {
+  background: linear-gradient(145deg, #25221a, #111316 46%);
+  border: 1px solid #facc1538;
+  border-radius: 16px;
+  margin: 18px 0;
+  padding: 14px;
+  text-align: center;
+}
+.clockCard h3 {
+  margin: 8px auto;
+  font-size: 18px;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.gameReport .clockCard small {
+  text-transform: none;
+}
+.gameReport .clockCard > small:first-child {
+  color: #facc15;
+  font-weight: 700;
+}
+.clockSides {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.clockSides b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clockSides svg {
+  display: block;
+  margin: 8px auto 0;
+  color: #facc15;
+  max-width: 100%;
+}
+.gameReport .clockSides strong {
+  display: block;
+  font-size: 20px;
+}
+.gameReport .clockSides button {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 6px 1px;
+}
+.clockCard details {
+  text-align: left;
+}
+.clockCard summary {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialFill {
+    transition: stroke-dashoffset 0.6s ease-out;
+  }
+  .needle {
+    transition: transform 0.6s ease-out;
+  }
+  @starting-style {
+    .dialFill {
+      stroke-dashoffset: 100;
+    }
+    .needle {
+      transform: rotate(-90deg) !important;
+    }
+  }
+}
+
+.clockSides .needle {
+  transform-origin: 60px 60px;
+}
+
+.gameReport .emptyCount {
+  color: #858b95;
+}
+.gameReport button.reportCount {
+  margin: 0;
+  min-width: 42px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--tier) 53%, white);
+  border: 1px solid color-mix(in srgb, var(--tier) 76%, transparent);
+  background: color-mix(in srgb, var(--tier) 18%, transparent);
+}
+.gameReport button.reportCount:is(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--tier) 36%, transparent);
+  border-color: currentColor;
+}
+.gameReport button.reportCount[aria-pressed="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+.review .panelTabs button.clockTab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 7px;
+}
+.clockTab span,
+.clockTab svg {
+  color: #facc15;
+  font-size: 10px;
+}
+.clockTab[aria-pressed="true"] :is(span, svg) {
+  color: inherit;
+}
+.liveClocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.liveClocks > div {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+  background: #22252b;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  border-left: 4px solid #eee;
+}
+.liveClocks > div + div {
+  border-left-color: #050608;
+}
+.liveClocks > div > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.liveClocks time {
+  font: 700 15px monospace;
+  color: #f8fafc;
+}
+.liveClocks time span {
+  color: #979ba3;
+}
+
+.heading:has(.liveToggle) {
+  flex-wrap: wrap;
+}
+.heading button.liveToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: transparent;
+  color: #bbc0ca;
+  margin: 0;
+}
+.liveToggle span {
+  width: 32px;
+  height: 18px;
+  border-radius: 20px;
+  padding: 3px;
+  background: #454952;
+  transition: background 0.2s;
+}
+.liveToggle span:after {
+  display: block;
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+.liveToggle[aria-checked="true"] span {
+  background: #facc15;
+}
+.liveToggle[aria-checked="true"] span:after {
+  background: #111318;
+  transform: translateX(14px);
+}
+.nameTime {
+  display: inline-block;
+  margin-left: 5px;
+  color: #facc15;
+  font-variant-numeric: tabular-nums;
+}
+.moveDock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  gap: 0 5px;
+  align-items: start;
+}
+.moveDock button.moveMode {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 40px;
+}
+.review .stage .moves.moveStrip {
+  display: flex;
+  flex-wrap: nowrap;
+  max-height: none;
+  overflow: auto hidden;
+  cursor: grab;
+  user-select: none;
+  scrollbar-color: #8a8e98 #22252a;
+  scrollbar-width: thin;
+}
+.review .stage .moves.moveStrip button {
+  flex: none;
+  gap: 8px;
+  cursor: grab;
+}
+.review .stage .moves.moveStrip:active,
+.review .stage .moves.moveStrip button:active {
+  cursor: grabbing;
+}
+.review .stage .moves.moveBox {
+  max-height: none;
+  align-content: start;
+}
+.moveResize {
+  height: 18px;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
+}
+.moveResize:after {
+  content: "";
+  width: 60px;
+  height: 4px;
+  border-radius: 4px;
+  background: #545862;
+}
+.moveResize:is(:hover, :focus, :active):after {
+  background: #facc15;
+}
+@media (max-width: 520px) {
+  .heading:has(.liveToggle) h1 {
+    font-size: 21px;
+  }
+  .heading button.liveToggle {
+    padding: 4px;
+    font-size: 11px;
+  }
+}
+
+/* Reserve the badge slot while Stockfish is still rating a move. */
+.review .stage .moveStrip button:not(:has(.rating))::after {
+  content: "";
+  width: 17px;
 }

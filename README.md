@@ -14,7 +14,7 @@ Use Vercel’s Next.js preset and `npm run build`. Guest mode works without keys
 ## Enable accounts
 
 1. Create a Supabase project. Enable email/password and set the Auth site URL to your app. Use the Resend signup flow below. Disable public self-registration in Supabase Auth to prevent bypassing this flow through the public Auth API. The server creates verified accounts with the admin API.
-2. Run [001_accounts.sql](supabase/001_accounts.sql) once in the Supabase SQL editor, then [002_preferences.sql](supabase/002_preferences.sql) and [003_training.sql](supabase/003_training.sql). Then run [004_verification.sql](supabase/004_verification.sql). Apply only migrations you have not run yet. Legacy misses lack timestamps, so their initial order is approximate. Keep the `twin` schema private. The Next.js server accesses it using the database connection. Do not expose it through the Data API.
+2. Run [001_accounts.sql](supabase/001_accounts.sql) once in the Supabase SQL editor, then [002_preferences.sql](supabase/002_preferences.sql) and [003_training.sql](supabase/003_training.sql). Then run [004_verification.sql](supabase/004_verification.sql) and [005_puzzle_pack.sql](supabase/005_puzzle_pack.sql). Apply only migrations you have not run yet. Legacy misses lack timestamps, so their initial order is approximate. Keep the `twin` schema private. The Next.js server accesses it using the database connection. Do not expose it through the Data API.
 3. Copy [the template](.env.example) into the ignored `.env.local` if needed. Fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `DATABASE_URL` (Supabase transaction pooler URI with the password URL-encoded). Use server variables with the same names on Vercel. The public URL and publishable key also accept the NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY aliases or a legacy anon key. Only public values belong in those fields. Keep the database URI, any service keys and Resend credentials server-only. Set SUPABASE_SECRET_KEY on the server for account creation. SUPABASE_SERVICE_ROLE_KEY is also supported.
 4. For required signup verification and optional login 2FA, configure `RESEND_API_KEY` and a verified sender in `RESEND_FROM`. Restart Next.js or redeploy. Use **Profile → Enable email 2FA**. Keep delivery configured while any account requires it. The resend.dev test sender only delivers to the Resend account owner.
 
@@ -31,7 +31,27 @@ The server signs the canonical URL, game ID, provider identities, ratings and SH
 
 ## Practice
 
-Guests get five replayable starter puzzles. A free account can start five distinct puzzles per UTC day. Opening the catalog and replaying a puzzle already opened today are free. Premium accounts have unlimited starts. The server returns the latest five misses for free accounts or 25 for Premium and keeps older entries for future upgrades. Run `npm run validate:puzzles` to verify move legality, promotions, forced defenses, final outcomes and rating order. Difficulty estimates reflect the motif and calculation length, without player solve data.
+Guests get five replayable starter puzzles. A free account can start five distinct puzzles per UTC day. Opening the catalog and replaying a puzzle already opened today are free. Premium accounts have unlimited starts. The signed-in catalog uses the curated Lichess pack. When the table is empty it falls back to the bundled puzzles. Run `npm run validate:puzzles` for the bundled lines.
+
+### Lichess puzzle pack
+
+[The official Lichess database](https://database.lichess.org/#puzzles) is CC0. Use Node 24 with the server-only Supabase environment variables described above. Run the migration before importing.
+
+```sh
+npm run test:import
+npm run import:puzzles -- lichess_db_puzzle.csv.zst --dry-run
+npm run import:puzzles -- lichess_db_puzzle.csv.zst
+# Or stream the latest official dump directly
+npm run import:puzzles -- latest
+```
+
+The script streams Zstandard frames and validates legal UCI lines. It takes up to 5,000 unique IDs per band (below 1000, 1000-1299, 1300-1599, 1600-1899, 1900+), requiring 500 plays and popularity of 70 or more. Set PUZZLE_LIMIT to change the per-run cap up to 50,000. Batches of 250 upsert by ID without deleting older rows. A later dump can add IDs. The public.puzzles table grants read-only client access. The app's daily allowance governs training and progress, while the underlying dataset is public.
+
+GET /api/puzzles accepts theme, minRating, maxRating and offset. Pages contain 40 summaries nearest to the primary tracked player's most recently imported verified game rating, falling back to 1200. POST a selected id to open it. The first UCI move belongs to the opponent and is applied before training begins.
+
+### Miss Puzzles
+
+The retry queue is private and independent from puzzle starts. Free users have five fixed slots per UTC date. Both /api/library and /api/miss-puzzles serialize claims on the authenticated profile. Duplicates and solves never free a slot. Overflow reviews save no extra miss rows. At 00:00 UTC or the next visit, the browser checks the most recently viewed mainlines against the existing engine cache, newest moves first. The server fills only available slots for its own UTC date. Without cached reviews the new day starts empty until review runs again. Guests use device-local IndexedDB. Premium retains the latest 25 positions. /premium is a preview only.
 
 ## Library and public profiles
 

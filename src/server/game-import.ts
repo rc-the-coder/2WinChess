@@ -134,7 +134,12 @@ export async function chessGame(
     if (!pgn) throw error;
     const callback =
       identified && game.moveList && game.plyCount
-        ? { id, moveList: game.moveList, plyCount: game.plyCount }
+        ? {
+            id,
+            moveList: game.moveList,
+            plyCount: game.plyCount,
+            moveTimestamps: game.moveTimestamps,
+          }
         : undefined;
     return {
       url: "https://www.chess.com/game/" + kind + "/" + id,
@@ -201,6 +206,7 @@ export async function chessGame(
     black: withPlayerDetails("black"),
     callback: {
       id: game.id,
+      moveTimestamps: game.moveTimestamps,
       moveList: game.moveList,
       plyCount: game.plyCount,
       pgn: game.pgn,
@@ -224,7 +230,7 @@ export async function importLink(value: string) {
       ? await publicJson(
           "https://lichess.org" +
             source.path +
-            "?moves=true&pgnInJson=true&clocks=false&evals=false&comments=false",
+            "?moves=true&pgnInJson=true&clocks=true&evals=false&comments=false",
           signal,
         )
       : undefined;

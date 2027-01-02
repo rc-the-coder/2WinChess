@@ -228,33 +228,51 @@ footer .logo {
  --critical:#45679b;
  --stunning:#63d8ff;
 }
+.review .rating[data-rating="9"],
+.review .reportCount[data-tier="9"] { --tier: var(--stunning); }
 .review .rating[data-rating="9"] {
-  background: var(--stunning);
+  background: var(--tier);
   color:#062f54;
 }
+.review .rating[data-rating="8"],
+.review .reportCount[data-tier="8"] { --tier: var(--critical); }
 .review .rating[data-rating="8"] {
-  background: var(--critical);
+  background: var(--tier);
 }
+.review .rating[data-rating="7"],
+.review .reportCount[data-tier="7"] { --tier: var(--best); }
 .review .rating[data-rating="7"] {
-  background: var(--best);
+  background: var(--tier);
 }
+.review .rating[data-rating="6"],
+.review .reportCount[data-tier="6"] { --tier: #408051; }
 .review .rating[data-rating="6"] {
-  background: #408051;
+  background: var(--tier);
 }
+.review .rating[data-rating="5"],
+.review .reportCount[data-tier="5"] { --tier: #55784a; }
 .review .rating[data-rating="5"] {
-  background: #55784a;
+  background: var(--tier);
 }
+.review .rating[data-rating="3"],
+.review .reportCount[data-tier="3"] { --tier: #ab760e; }
 .review .rating[data-rating="3"] {
-  background: #ab760e;
+  background: var(--tier);
 }
+.review .rating[data-rating="2b"],
+.review .reportCount[data-tier="2b"] { --tier: #a94077; }
 .review .rating[data-rating="2b"] {
-  background: #a94077;
+  background: var(--tier);
 }
+.review .rating[data-rating="2"],
+.review .reportCount[data-tier="2"] { --tier: #c05b18; }
 .review .rating[data-rating="2"] {
-  background: #c05b18;
+  background: var(--tier);
 }
+.review .rating[data-rating="1"],
+.review .reportCount[data-tier="1"] { --tier: #bf3346; }
 .review .rating[data-rating="1"] {
-  background: #bf3346;
+  background: var(--tier);
 }
 .review .moves button {
   margin: 3px;

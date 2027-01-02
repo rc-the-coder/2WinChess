@@ -31,6 +31,8 @@ export type Source = {
   contentHash: string;
   white?: Player;
   black?: Player;
+  clocks?: number[];
+  correspondence?: boolean;
   signature: string;
 };
 export type GameRecord = {

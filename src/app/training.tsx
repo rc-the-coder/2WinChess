@@ -38,6 +38,11 @@ function reviewUrl(id: string, demo: boolean, ply = 0) {
 type Summary = Pick<Drill, "id" | "title" | "theme" | "rating" | "ply">;
 type Catalog = {
   items: Summary[];
+  pack?: boolean;
+  themes?: string[];
+  more?: boolean;
+  target?: number;
+  replays?: Summary[];
   item?: Drill;
   guest: boolean;
   remaining: number | null;
@@ -58,12 +63,30 @@ export function Practice({
   solve: (s: string) => Promise<void>;
   solved: string[];
 }) {
+  const [offset, page] = useState(0);
   const [theme, filter] = useState(""),
     [band, level] = useState(""),
     [id, pick] = useState("");
   useEffect(() => {
     pick(new URLSearchParams(location.search).get("game") ?? "");
   }, []);
+  const ranges: Record<string, string> = {
+    low: "maxRating=899",
+    mid: "minRating=900&maxRating=1199",
+    high: "minRating=1200&maxRating=1499",
+    expert: "minRating=1500",
+    advanced: "minRating=1500&maxRating=1799",
+    master: "minRating=1800&maxRating=2099",
+    top: "minRating=2100",
+  };
+  const query =
+    "puzzles?theme=" +
+    encodeURIComponent(theme) +
+    "&offset=" +
+    offset +
+    "&" +
+    (ranges[band] ?? "");
+  const [fetching, loading] = useState(false);
   const [catalog, show] = useState<Catalog>(),
     [error, say] = useState(""),
     [busy, wait] = useState(false),
@@ -73,12 +96,16 @@ export function Practice({
     let live = true;
     const update = () => {
       say("");
-      request<Catalog>("puzzles")
+      loading(true);
+      request<Catalog>(query)
         .then((data) => {
           if (live) show(data);
         })
         .catch((e) => {
           if (live) say(message(e));
+        })
+        .finally(() => {
+          if (live) loading(false);
         });
     };
     update();
@@ -90,20 +117,41 @@ export function Practice({
       live = false;
       clearTimeout(timer);
     };
-  }, [personal, refresh]);
+  }, [personal, refresh, query]);
   const pool: Summary[] = personal ? items : (catalog?.items ?? []);
-  const options = pool.filter(
-    (p) =>
-      (!theme || theme === p.theme) &&
-      (!band ||
-        (band === "low"
-          ? p.rating! < 900
-          : band === "mid"
-            ? p.rating! >= 900 && p.rating! < 1200
-            : band === "high"
-              ? p.rating! >= 1200 && p.rating! < 1500
-              : p.rating! >= 1500)),
-  );
+  const options = catalog?.pack
+    ? pool
+    : pool.filter(
+        (p) =>
+          (!theme || theme === p.theme) &&
+          (!band ||
+            (band === "low"
+              ? p.rating! < 900
+              : band === "mid"
+                ? p.rating! >= 900 && p.rating! < 1200
+                : band === "high"
+                  ? p.rating! >= 1200 && p.rating! < 1500
+                  : p.rating! >= 1500)),
+      );
+  function opened(data: Pick<Catalog, "item" | "opened" | "remaining">) {
+    show((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...data,
+            replays:
+              prev.pack && data.item
+                ? [
+                    data.item,
+                    ...(prev.replays ?? []).filter(
+                      (x) => x.id !== data.item?.id,
+                    ),
+                  ]
+                : prev.replays,
+          }
+        : prev,
+    );
+  }
   const index = Math.max(
       0,
       options.findIndex((p) => p.id === id),
@@ -119,11 +167,11 @@ export function Practice({
     (catalog.remaining === null || catalog.opened.includes(selected?.id));
   const target = selected?.id;
   useEffect(() => {
-    if (!target || personal || item || !auto) return;
+    if (!target || personal || item || !auto || fetching) return;
     let live = true;
     request<Catalog>("puzzles", { id: target })
       .then((data) => {
-        if (live) show(data);
+        if (live) opened(data);
       })
       .catch((e) => {
         if (live) say(message(e));
@@ -131,13 +179,18 @@ export function Practice({
     return () => {
       live = false;
     };
-  }, [target, personal, item, auto, refresh]);
+  }, [target, personal, item, auto, refresh, fetching]);
   const quota = personal ? (
     <small>
-      Latest {premium ? 25 : 5} misses &middot; {premium ? "Premium" : "Free"}
+      {premium
+        ? "Latest 25 misses"
+        : items.length + " / 5 saved today - resets at 00:00 UTC"}{" "}
+      {!premium && items.length >= 5 && (
+        <Link href="/premium">Tracking paused - Preview Premium</Link>
+      )}
     </small>
   ) : catalog?.guest ? (
-    <small>Guest practice &middot; Sign in for the full selection</small>
+    <small>Guest practice &middot; Sign in for the Lichess puzzle pack</small>
   ) : catalog?.remaining === null ? (
     <small>Premium &middot; Unlimited puzzles</small>
   ) : (
@@ -155,41 +208,107 @@ export function Practice({
     </>
   );
   const filters = !personal && (
-    <div className="filters">
-      <label>
-        Theme
-        <select
-          aria-label="Theme"
-          value={theme}
-          onChange={(e) => {
-            filter(e.target.value);
-            pick("");
-          }}
-        >
-          <option value="">All themes</option>
-          {[...new Set(pool.map((p) => p.theme))].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Rating
-        <select
-          aria-label="Rating"
-          value={band}
-          onChange={(e) => {
-            level(e.target.value);
-            pick("");
-          }}
-        >
-          <option value="">All ratings</option>
-          <option value="low">Under 900</option>
-          <option value="mid">900–1199</option>
-          <option value="high">1200-1499</option>
-          <option value="expert">1500+</option>
-        </select>
-      </label>
-    </div>
+    <>
+      {" "}
+      {catalog?.pack && (
+        <small>Lichess puzzles &middot; Closest to {catalog.target}</small>
+      )}
+      <div className="filters">
+        <label>
+          Theme
+          <select
+            aria-label="Theme"
+            value={theme}
+            onChange={(e) => {
+              filter(e.target.value);
+              page(0);
+              pick("");
+            }}
+          >
+            <option value="">All themes</option>
+            {(catalog?.themes ?? [...new Set(pool.map((p) => p.theme))]).map(
+              (t) => (
+                <option key={t}>{t}</option>
+              ),
+            )}
+          </select>
+        </label>
+        <label>
+          Rating
+          <select
+            aria-label="Rating"
+            value={band}
+            onChange={(e) => {
+              level(e.target.value);
+              page(0);
+              pick("");
+            }}
+          >
+            <option value="">All ratings</option>
+            <option value="low">Under 900</option>
+            <option value="mid">900–1199</option>
+            <option value="high">1200-1499</option>
+            {catalog?.pack ? (
+              <>
+                <option value="advanced">1500-1799</option>
+                <option value="master">1800-2099</option>
+                <option value="top">2100+</option>
+              </>
+            ) : (
+              <option value="expert">1500+</option>
+            )}
+          </select>
+        </label>
+      </div>
+      {catalog?.pack && (
+        <div className="row">
+          {offset > 0 && (
+            <button
+              onClick={() => {
+                page(offset - 40);
+                pick("");
+              }}
+            >
+              Previous set
+            </button>
+          )}
+          {catalog.more && (
+            <button
+              onClick={() => {
+                page(offset + 40);
+                pick("");
+              }}
+            >
+              More puzzles
+            </button>
+          )}
+          {!!catalog.replays?.length && catalog.remaining !== null && (
+            <select
+              aria-label="Replay today's puzzles"
+              value=""
+              onChange={(e) => {
+                const id = e.target.value;
+                const item = catalog.replays?.find((x) => x.id === id);
+                if (item) {
+                  show({
+                    ...catalog,
+                    items: [item, ...catalog.items.filter((x) => x.id !== id)],
+                  });
+                  pick(id);
+                }
+              }}
+            >
+              <option value="">Replay today</option>
+              {catalog.replays.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+    </>
   );
   if (error)
     return (
@@ -218,11 +337,11 @@ export function Practice({
         ) : catalog?.remaining ? (
           <button
             className="dark"
-            disabled={busy}
+            disabled={busy || fetching}
             onClick={async () => {
               wait(true);
               try {
-                show(await request<Catalog>("puzzles", { id: target }));
+                opened(await request<Catalog>("puzzles", { id: target }));
               } catch (e) {
                 say(message(e));
               } finally {
@@ -260,6 +379,7 @@ export function Practice({
         <button
           onClick={() => {
             filter("");
+            page(0);
             level("");
           }}
         >
@@ -343,7 +463,14 @@ function DrillBoard({
               done || reply
                 ? undefined
                 : (san) => {
-                    if (san !== result.san) {
+                    if (
+                      san !== result.san &&
+                      !(
+                        item.id.startsWith("lichess:") &&
+                        result.san.endsWith("#") &&
+                        san.endsWith("#")
+                      )
+                    ) {
                       set("wrong");
                       sound("retry", "wrong" + san, prefs);
                       return;
@@ -397,7 +524,9 @@ function DrillBoard({
         {children}
         {item.rating && (
           <small>
-            {item.theme} · Estimated {item.rating}
+            {item.theme} ·{" "}
+            {item.id.startsWith("lichess:") ? "Lichess" : "Estimated"}{" "}
+            {item.rating}
           </small>
         )}
         <h2>{item.title}</h2>

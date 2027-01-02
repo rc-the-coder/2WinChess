@@ -140,4 +140,8 @@ test("queen-sacrifice badge and arrow agree after a matched depth upgrade", asyn
   const row = page.getByRole("row").filter({ hasText: "Stunning!" });
   await expect(row.getByRole("cell")).toHaveText(["1", "0"]);
   await expect(row.locator('[data-rating="9"]')).toBeVisible();
+  await row.getByRole("button").click();
+  const hit = page.locator('.moves [aria-current="step"] .notation');
+  await expect(hit).toContainText("Qc6+");
+  await expect(hit).toHaveCSS("color", "rgb(250, 204, 21)");
 });

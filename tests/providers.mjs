@@ -15,7 +15,7 @@ globalThis.fetch = async (input, init) => {
       return Response.json({
         id: "AbCd1234",
         variant: "standard",
-        moves: "d4 d5",
+        moves: "d4 d5", clocks: [5942, 5803],
         players: {
           white: { user: { name: "ActualWhite" }, rating: 1600 },
           black: { user: { name: "ActualBlack" }, rating: 1650 },
@@ -28,7 +28,7 @@ globalThis.fetch = async (input, init) => {
         JSON.stringify({
           id: "AbCd1234",
           variant: "standard",
-          moves: "d4 d5",
+          moves: "d4 d5", clocks: [5942, 5803],
           players: {
             white: { user: { name: "ActualWhite" }, rating: 1600 },
             black: { user: { name: "ActualBlack" }, rating: 1650 },
@@ -93,6 +93,7 @@ globalThis.fetch = async (input, init) => {
         isFinished: id !== 127,
         moveList: id === 126 ? "mC00" : "mC0K",
         plyCount: 2,
+        moveTimestamps: "5942,5803",
         pgnHeaders: {
           White: "tester",
           WhiteElo: id === 129 ? 2800 : 814,

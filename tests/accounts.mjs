@@ -17,6 +17,10 @@ await db.exec(readFileSync("supabase/001_accounts.sql", "utf8"));
 await db.exec(readFileSync("supabase/002_preferences.sql", "utf8"));
 await db.exec(readFileSync("supabase/003_training.sql", "utf8"));
 await db.exec(readFileSync("supabase/004_verification.sql", "utf8"));
+await db.exec(
+  "create role anon;create role authenticated;create role service_role bypassrls;",
+);
+await db.exec(readFileSync("supabase/005_puzzle_pack.sql", "utf8"));
 const socket = new PGLiteSocketServer({
   db,
   port: 3433,
@@ -164,6 +168,7 @@ try {
   assert.equal(fresh.source.verified, false);
   const recent = await importGame("https://www.chess.com/game/128");
   assert.equal(recent.source.verified, true);
+  assert.deepEqual(recent.source.clocks, [594.2, 580.3]);
   assert.deepEqual(recent.source.white, {
     name: "tester",
     rating: 814,
@@ -186,6 +191,7 @@ try {
   await importGame("https://www.chess.com/game/127", 400);
   const proof = await importGame("https://lichess.org/AbCd1234");
   assert.equal(proof.source.verified, false);
+  assert.deepEqual(proof.source.clocks, [59.42, 58.03]);
   assert.equal(
     (await importGame("https://www.chess.com/game/124")).source.verified,
     true,
@@ -396,12 +402,84 @@ try {
   const latest = (await api(null, {}, "library")).misses;
   assert.equal(latest.length, 5);
   assert.equal(latest[0].id, "extra:25");
-  await api("save", { ownerKey, solved: [miss.id] }, "library", 403);
+  assert.ok(latest.some((x) => x.id === miss.id));
+  await api("save", { ownerKey, solved: [miss.id] }, "library");
+  await api("save", { ownerKey, solved: ["extra:0"] }, "library", 403);
+  const overflow = await api(
+    "save",
+    { ownerKey, misses: [{ ...miss, id: "blocked" }] },
+    "miss-puzzles",
+  );
+  assert.equal(overflow.upgrade, "/premium");
+  assert.deepEqual(overflow.misses, latest);
+  await api(
+    "save",
+    { ownerKey, misses: [{ ...miss, id: "blocked2" }] },
+    "library",
+  );
+  assert.equal(
+    (await db.query("select count(*)::int as n from twin.misses")).rows[0].n,
+    5,
+  );
+  await page.goto(url + "/miss-puzzles?game=blocked");
+  await page.waitForURL(/\/premium$/, { timeout: 8000 });
+  await page
+    .getByRole("heading", { name: "Premium Coming Soon" })
+    .waitFor({ timeout: 5000 });
+  await page.getByText("Back to Miss Puzzles").click();
+  await page.getByText(/Tracking paused/).waitFor({ timeout: 5000 });
+  await db.exec("update twin.miss_days set day=day-1");
+  assert.equal((await api(null, {}, "miss-puzzles")).misses.length, 0);
+  await api("save", { ownerKey, misses: latest.slice(0, 4) }, "miss-puzzles");
+  await Promise.all(
+    ["last-a", "last-b"].map((id) =>
+      api("save", { ownerKey, misses: [{ ...miss, id }] }, "miss-puzzles"),
+    ),
+  );
+  const locked = await api(null, {}, "miss-puzzles");
+  assert.equal(locked.misses.length, 5);
+  assert.equal(locked.misses.filter((m) => m.id.startsWith("last-")).length, 1);
+  assert.equal(locked.locked, true);
+  assert.match(locked.missDay, /^\d{4}-\d{2}-\d{2}$/);
+  await db.exec(
+    "insert into public.puzzles(puzzle_id,fen,moves,rating,themes) values ('ABCDE','rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1','e2e4 e7e5 g1f3 b8c6',1195,array['opening','fork'])",
+  );
+  const pack = await api(
+    null,
+    {},
+    "puzzles?theme=fork&minRating=1100&maxRating=1200",
+  );
+  assert.equal(pack.items[0].id, "lichess:ABCDE");
+  assert.equal(pack.items[0].solution, undefined);
+  assert.equal((await api(null, {}, "puzzles?theme=pin")).items.length, 0);
+  await page.goto(url + "/puzzles");
+  await page.getByLabel("Theme", { exact: true }).selectOption("fork");
+  await page
+    .getByRole("heading", { name: "Fork #ABCDE" })
+    .waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "Start puzzle" }).click();
+  await page.getByText(/Black to move/).waitFor({ timeout: 5000 });
+  const drill = await api("start", { id: "lichess:ABCDE" }, "puzzles");
+  assert.match(drill.item.fen, / b /);
+  assert.equal(drill.item.solution, "e5");
+  assert.deepEqual(drill.item.continuation, ["Nf3", "Nc6"]);
+  await api("save", { ownerKey, solved: [drill.item.id] }, "library");
   await db.exec(
     `update twin.profiles set preferences=preferences || '{"premium":true}'::jsonb`,
   );
   await api("preferences", { ownerKey, preferences: settings });
   assert.equal((await api(null)).profile.premium, true);
+  await api(
+    "save",
+    {
+      ownerKey,
+      misses: Array.from({ length: 26 }, (_, i) => ({
+        ...miss,
+        id: "premium:" + i,
+      })),
+    },
+    "miss-puzzles",
+  );
   assert.equal((await api(null, {}, "library")).misses.length, 25);
   assert.equal(
     (await api("start", { id: "smother" }, "puzzles")).remaining,
@@ -437,7 +515,7 @@ try {
   );
   await api("save", { ownerKey, solved: ["mate"] }, "library", 409);
   await api("logout");
-  await page.reload();
+  await page.goto(url);
   await page.getByText("Import PGN").click();
   await page.locator("textarea").fill('[White "GuestPlayer"]\n\n1. d4 d5 *');
   await page.getByText("Import & review").click();

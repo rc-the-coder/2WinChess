@@ -4,6 +4,7 @@ import { samples, misses, parseGame } from "./data";
 import { request, type Profile } from "./account";
 import type { GameRecord, MissPuzzle } from "../types/chess";
 export type Library = {
+  missDay?: string;
   games: GameRecord[];
   misses: MissPuzzle[];
   solved: string[];
@@ -37,6 +38,7 @@ export function merge(lib: Library, patch: Patch): Library {
   ];
   const incoming = new Map(patch.games?.map((g) => [g.id, g]));
   return {
+    missDay: patch.missDay ?? lib.missDay,
     // A reimport can supply a new signed source for an existing game.
     games: [
       ...incoming.values(),
@@ -88,7 +90,7 @@ export async function load(owner: string) {
         games[i] = parseGame(g.pgn, g.id, sources[j] ?? undefined);
       });
     }
-    return { ...data, games };
+    return { ...data, games, ...(await dailyMisses(owner, [])) };
   }
   const data = await request<Library & { ownerKey: string }>("library");
   if (data.ownerKey !== owner)
@@ -150,4 +152,38 @@ export async function migrateGuest(profile: Profile) {
 export async function hasGuest() {
   const d = await guest(ownerKey());
   return !!(d.games.length || d.misses.length || d.solved.length);
+}
+
+export type DailyMisses = { misses: MissPuzzle[]; missDay: string };
+export async function dailyMisses(
+  owner: string,
+  misses: MissPuzzle[],
+): Promise<DailyMisses> {
+  if (!owner.startsWith("guest:"))
+    return request<DailyMisses>(
+      "miss-puzzles",
+      misses.length ? { ownerKey: owner, misses } : undefined,
+    );
+  const today = new Date().toISOString().slice(0, 10);
+  let result: DailyMisses = { misses: [], missDay: today };
+  function claim(previous: Library = empty) {
+    const active =
+      previous.missDay && previous.missDay !== today
+        ? []
+        : previous.misses.slice(0, 5);
+    const free = 5 - active.length;
+    const incoming = [
+      ...new Map(
+        [...misses]
+          .reverse()
+          .filter((m) => !active.some((x) => x.id === m.id))
+          .map((m) => [m.id, m]),
+      ).values(),
+    ].slice(0, free);
+    result = { misses: [...incoming, ...active], missDay: today };
+    return { ...previous, ...result };
+  }
+  if (memory.has(owner)) memory.set(owner, claim(memory.get(owner)));
+  else await update<Library>(guestKey(owner), claim);
+  return result;
 }

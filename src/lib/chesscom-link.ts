@@ -12,6 +12,7 @@ export type External = {
   callback?: {
     moveList?: string;
     plyCount?: number;
+    moveTimestamps?: string;
     pgn?: string;
     id?: number | string;
   };

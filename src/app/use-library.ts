@@ -1,7 +1,9 @@
+import { recentMisses } from "../lib/daily-misses";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { request, message, type Identity } from "../lib/account";
 import {
   initial,
+  dailyMisses,
   isTemporary,
   load,
   merge,
@@ -19,6 +21,7 @@ export function useLibrary() {
   const [owner, scope] = useState(""),
     [lib, update] = useState(initial),
     [warning, warn] = useState("");
+  const queue = useRef(Promise.resolve());
   const known = useRef(new Set<string>());
   useEffect(() => {
     let live = true;
@@ -36,7 +39,12 @@ export function useLibrary() {
       if (!live) return;
       set(auth);
       identified = !!auth.profile;
-      const data = await load(key);
+      let data = await load(key);
+      if (!auth.profile?.premium && !data.misses.length && data.games.length) {
+        const candidates = await recentMisses(key, data.games);
+        if (live && candidates.length)
+          data = { ...data, ...(await dailyMisses(key, candidates)) };
+      }
       if (!live) return;
       known.current = new Set(data.misses.map((m) => m.id));
       if (isTemporary(key))
@@ -78,17 +86,53 @@ export function useLibrary() {
     },
     [owner],
   );
+  const premium = identity.profile?.premium === true;
   const addMiss = useCallback(
-    (puzzle: MissPuzzle) => {
-      if (!owner || known.current.has(puzzle.id)) return;
-      known.current.add(puzzle.id);
-      append({ misses: [puzzle] }).catch((e) => {
-        known.current.delete(puzzle.id);
-        warn(message(e));
-      });
+    (batch: MissPuzzle[]) => {
+      if (!owner) return;
+      const fresh = batch.filter((m) => !known.current.has(m.id));
+      if (!fresh.length) return;
+      for (const m of fresh) known.current.add(m.id);
+      queue.current = queue.current
+        .then(async () => {
+          const daily = await dailyMisses(owner, fresh.slice(-100));
+          update((v) => ({ ...v, ...daily }));
+        })
+        .catch((e) => {
+          for (const m of fresh) known.current.delete(m.id);
+          warn(message(e));
+        });
     },
-    [owner, append],
+    [owner],
   );
+  useEffect(() => {
+    if (!owner || premium) return;
+    let live = true;
+    const refresh = async () => {
+      await queue.current;
+      let daily = await dailyMisses(owner, []);
+      if (!live) return;
+      if (daily.missDay !== lib.missDay && !daily.misses.length) {
+        const candidates = await recentMisses(owner, lib.games);
+        if (live && candidates.length)
+          daily = await dailyMisses(owner, candidates);
+      }
+      if (!live) return;
+      if (daily.missDay !== lib.missDay)
+        known.current = new Set(daily.misses.map((m) => m.id));
+      update((v) => ({ ...v, ...daily }));
+    };
+    const run = () => void refresh().catch((e) => warn(message(e)));
+    const midnight = new Date();
+    midnight.setUTCHours(24, 0, 0, 250);
+    const timer = setTimeout(run, midnight.getTime() - Date.now());
+    window.addEventListener("focus", run);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      window.removeEventListener("focus", run);
+    };
+  }, [owner, premium, lib.missDay, lib.games]);
   async function solve(id: string) {
     if (!lib.solved.includes(id))
       await append({ solved: [id] }).catch((e) => warn(message(e)));

@@ -60,6 +60,7 @@ export default function Workspace() {
     [busy, wait] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [showClocks, toggleClocks] = useState(false);
   const [demo, setDemo] = useState(false);
   const [demoSolved, setDemoSolved] = useState<string[]>([]);
   const demoKey = "2win:demo:" + owner;
@@ -111,6 +112,15 @@ export default function Workspace() {
         : [],
     [path, lib.misses, identity.profile?.premium],
   );
+  const locked = !demo && !identity.profile?.premium && lib.misses.length >= 5;
+  const overflow =
+    path === "/miss-puzzles" &&
+    locked &&
+    !!id &&
+    !lib.misses.some((m) => m.id === id);
+  useEffect(() => {
+    if (overflow) router.replace("/premium");
+  }, [overflow, router]);
   const verified = games.filter((g) => g.source?.verified);
   const home = path === "/",
     history = path === "/history";
@@ -146,12 +156,25 @@ export default function Workspace() {
       <main>
         <div className="row heading">
           <h1>
-            {history
-              ? "Game History & Stats"
-              : path === "/openings"
-                ? "Opening Lessons"
-                : tabs.find((t) => t[0] === path)?.[1]}
+            {path === "/premium"
+              ? "Premium Coming Soon"
+              : history
+                ? "Game History & Stats"
+                : path === "/openings"
+                  ? "Opening Lessons"
+                  : tabs.find((t) => t[0] === path)?.[1]}
           </h1>
+          {path === "/review" && game && (
+            <button
+              role="switch"
+              aria-checked={showClocks}
+              className="liveToggle"
+              onClick={() => toggleClocks((v) => !v)}
+            >
+              <span aria-hidden="true" />
+              Timestamps
+            </button>
+          )}
           {(history || path === "/review") &&
           identity.profile?.tracked.length ? (
             <RecentGames
@@ -192,6 +215,23 @@ export default function Workspace() {
           ["/review", "/puzzles", "/miss-puzzles", "/openings"].includes(
             path,
           ) && <p role="status">Loading library…</p>}
+        {path === "/premium" && (
+          <article className="empty">
+            <small>2WinChess Premium &middot; Plan preview</small>
+            <h2>Practice your latest 25 misses</h2>
+            <p>
+              Free tracking pauses after five positions and refreshes at 00:00
+              UTC. You can keep replaying today's saved positions.
+            </p>
+            <p>
+              Premium will include a larger retry queue and unlimited daily
+              puzzles.
+            </p>
+            <Link className="primary" href="/miss-puzzles">
+              Back to Miss Puzzles
+            </Link>
+          </article>
+        )}
         {home && (
           <>
             {!owner ? (
@@ -341,9 +381,12 @@ export default function Workspace() {
         )}
         {path === "/review" && owner && game && (
           <Review
+            showClocks={showClocks}
             demo={demo}
             owner={owner}
             addMiss={addMiss}
+            locked={locked}
+            activeMisses={lib.misses}
             key={owner + game.id}
             game={game}
             games={games}
@@ -364,7 +407,8 @@ export default function Workspace() {
               {identity.profile
                 ? "No saved positions have synced yet."
                 : "Sign in to sync your reviews, or practice locally as a guest."}{" "}
-              Review a game to save misses, mistakes and blunders.
+              Review a game to save misses, mistakes and blunders. Free tracking
+              refreshes at 00:00 UTC.
             </p>
             <button
               className="primary"
@@ -378,6 +422,7 @@ export default function Workspace() {
           </article>
         ) : (
           owner &&
+          !overflow &&
           (path === "/puzzles" || path === "/miss-puzzles") && (
             <Practice
               key={owner + demo + path}

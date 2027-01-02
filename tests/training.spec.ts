@@ -64,10 +64,10 @@ test("review and practice boards fit and the move list follows navigation", asyn
   await page.getByLabel("Last", { exact: true }).click();
   await expect(page.locator(".moves .dark")).toBeInViewport({ ratio: 0.99 });
   expect(
-    await page.locator(".moves").evaluate((el) => el.scrollTop),
+    await page.locator(".moves").evaluate((el) => el.scrollLeft),
   ).toBeGreaterThan(0);
   await page.getByLabel("First", { exact: true }).click();
-  expect(await page.locator(".moves").evaluate((el) => el.scrollTop)).toBe(0);
+  expect(await page.locator(".moves").evaluate((el) => el.scrollLeft)).toBe(0);
 });
 
 test("guest review saves an Awful move for replay", async ({ page }) => {
@@ -152,4 +152,44 @@ test("underpromotion plays through the fork", async ({ page }) => {
   await click("e8");
   await click("f6");
   await expect(page.locator(".feedback")).toContainText("Correct!");
+});
+
+test("move strip scrolls without jumping and only the list resizes", async ({
+  page,
+}) => {
+  await page.route("**/engine/*.js", (r) => r.abort());
+  await page.goto("/review?demo=1");
+  await page.locator("select").selectOption("ending");
+  const list = page.locator(".moves"),
+    panel = page.locator(".review > article");
+  const fixed = (await panel.boundingBox())!.height;
+  const start = (await list.locator("button").nth(3).boundingBox())!;
+  await page.mouse.move(start.x + 10, start.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 125, start.y + 12, { steps: 8 });
+  await page.mouse.up();
+  expect(await list.evaluate((e) => e.scrollLeft)).toBeGreaterThan(100);
+  await expect(list.locator(".dark")).toHaveCount(0);
+  await page.mouse.wheel(0, 180);
+  await expect
+    .poll(() => list.evaluate((e) => e.scrollLeft))
+    .toBeGreaterThan(220);
+  await page.getByLabel("Show move list", { exact: true }).click();
+  await page
+    .getByRole("separator", { name: "Move list height" })
+    .scrollIntoViewIfNeeded();
+  const handle = (await page
+    .getByRole("separator", { name: "Move list height" })
+    .boundingBox())!;
+  const before = (await list.boundingBox())!.height;
+  await page.mouse.move(handle.x + 30, handle.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 30, handle.y + 96, { steps: 6 });
+  await page.mouse.up();
+  expect((await list.boundingBox())!.height).toBeGreaterThan(before + 70);
+  expect((await panel.boundingBox())!.height).toBe(fixed);
+  await page.getByLabel("Last", { exact: true }).click();
+  expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await page.getByLabel("Show horizontal moves").click();
+  await expect(list.locator(".dark")).toBeInViewport({ ratio: 0.99 });
 });
